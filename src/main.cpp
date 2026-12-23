@@ -436,6 +436,7 @@ static void ClearForm(AppState& app) {
 static void OpenAddWatch(AppState& app) {
     ClearForm(app);
     app.showAddWatch = true;
+    app.formFocusBrand = true;
     RequestFocus(app, "AddWatch");
 }
 
@@ -458,6 +459,7 @@ static void OpenEditWatch(AppState& app, int idx) {
     snprintf(app.fNotes, sizeof(app.fNotes), "%s", w.notes.c_str());
     app.fExistingImage = w.imagePath;
     app.showAddWatch = true;
+    app.formFocusBrand = true;
     RequestFocus(app, "AddWatch");
 }
 
@@ -862,6 +864,10 @@ static void DrawAddWatchWindow(AppState& app) {
             if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_B)) {
                 OpenFileDialog(app);
             }
+        }
+        if (app.formFocusBrand) {
+            ImGui::SetKeyboardFocusHere();
+            app.formFocusBrand = false;
         }
         ImGui::InputText("Brand", app.fBrand, sizeof(app.fBrand));
         ImGui::InputText("Model", app.fModel, sizeof(app.fModel));
@@ -1452,7 +1458,7 @@ int main() {
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 130");
 
-    if (app.showCollection) RequestFocus(app, "Collection");
+    int startupFocusFrames = 5;
 
     bool requestQuit = false;
     double lastTime = glfwGetTime();
@@ -1493,6 +1499,11 @@ int main() {
         DrawCommandPalette(app, requestQuit);
         DrawKeybindingsWindow(app);
         DrawStatusBar(app);
+
+        if (startupFocusFrames > 0) {
+            if (app.showCollection && !app.showAddWatch) ImGui::SetWindowFocus("Collection");
+            startupFocusFrames--;
+        }
 
         // A small hint window when collection is hidden and no other windows? keep minimal.
         if (!app.showCollection && !app.showAddWatch) {

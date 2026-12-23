@@ -105,6 +105,7 @@ struct AppState {
     bool fileDialogFocusList = false;
     bool journalFocusNotes = false;
     bool journalFocusWorn = false;
+    bool formFocusBrand = false;
 };
 
 #endif
