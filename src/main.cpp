@@ -191,6 +191,8 @@ static void SaveCollection(AppState& app) {
         f << "reference=" << EscapeField(w.reference) << "\n";
         f << "movement=" << EscapeField(w.movement) << "\n";
         f << "caseSize=" << EscapeField(w.caseSize) << "\n";
+        f << "serviceDate=" << EscapeField(w.serviceDate) << "\n";
+        f << "batteryDate=" << EscapeField(w.batteryDate) << "\n";
         f << "notes=" << EscapeField(w.notes) << "\n";
         f << "image=" << EscapeField(w.imagePath) << "\n";
         // embed image bytes as base64 so the data file contains the images
@@ -210,6 +212,11 @@ static void SaveCollection(AppState& app) {
         f << "notes=" << EscapeField(j.notes) << "\n";
         f << "ENDJOURNAL\n";
     }
+    f << "UISTATE\n";
+    f << "collection=" << (app.showCollection ? 1 : 0) << "\n";
+    f << "journal=" << (app.showJournal ? 1 : 0) << "\n";
+    f << "keybindings=" << (app.showKeybindings ? 1 : 0) << "\n";
+    f << "ENDUISTATE\n";
 }
 
 static void LoadCollection(AppState& app) {
@@ -223,6 +230,7 @@ static void LoadCollection(AppState& app) {
     JournalEntry je;
     bool inWatch = false;
     bool inJournal = false;
+    bool inUiState = false;
     std::string imageDataB64;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -249,6 +257,8 @@ static void LoadCollection(AppState& app) {
             inWatch = false;
             continue;
         }
+        if (line == "UISTATE") { inUiState = true; inWatch = false; inJournal = false; continue; }
+        if (line == "ENDUISTATE") { inUiState = false; continue; }
         if (line == "JOURNAL") { je = JournalEntry(); inJournal = true; inWatch = false; continue; }
         if (line == "ENDJOURNAL") {
             if (inJournal && !je.date.empty()) app.journal.push_back(je);
@@ -266,6 +276,8 @@ static void LoadCollection(AppState& app) {
             else if (key == "reference") cur.reference = val;
             else if (key == "movement") cur.movement = val;
             else if (key == "caseSize") cur.caseSize = val;
+            else if (key == "serviceDate") cur.serviceDate = val;
+            else if (key == "batteryDate") cur.batteryDate = val;
             else if (key == "notes") cur.notes = val;
             else if (key == "image") cur.imagePath = val;
             else if (key == "imageData") imageDataB64 = line.substr(eq + 1); // raw base64, no unescape
@@ -273,6 +285,11 @@ static void LoadCollection(AppState& app) {
             if (key == "date") je.date = val;
             else if (key == "watch") je.watchIds.push_back(val);
             else if (key == "notes") je.notes = val;
+        } else if (inUiState) {
+            bool on = (val == "1");
+            if (key == "collection") app.showCollection = on;
+            else if (key == "journal") app.showJournal = on;
+            else if (key == "keybindings") app.showKeybindings = on;
         }
     }
     for (auto& w : app.watches) LoadWatchTexture(w, app.dataDir);
@@ -406,6 +423,8 @@ static void ClearForm(AppState& app) {
     memset(app.fReference, 0, sizeof(app.fReference));
     memset(app.fMovement, 0, sizeof(app.fMovement));
     memset(app.fCaseSize, 0, sizeof(app.fCaseSize));
+    memset(app.fServiceDate, 0, sizeof(app.fServiceDate));
+    memset(app.fBatteryDate, 0, sizeof(app.fBatteryDate));
     memset(app.fNotes, 0, sizeof(app.fNotes));
     memset(app.fImagePathBuf, 0, sizeof(app.fImagePathBuf));
     app.fImagePath.clear();
@@ -434,6 +453,8 @@ static void OpenEditWatch(AppState& app, int idx) {
     snprintf(app.fReference, sizeof(app.fReference), "%s", w.reference.c_str());
     snprintf(app.fMovement, sizeof(app.fMovement), "%s", w.movement.c_str());
     snprintf(app.fCaseSize, sizeof(app.fCaseSize), "%s", w.caseSize.c_str());
+    snprintf(app.fServiceDate, sizeof(app.fServiceDate), "%s", w.serviceDate.c_str());
+    snprintf(app.fBatteryDate, sizeof(app.fBatteryDate), "%s", w.batteryDate.c_str());
     snprintf(app.fNotes, sizeof(app.fNotes), "%s", w.notes.c_str());
     app.fExistingImage = w.imagePath;
     app.showAddWatch = true;
@@ -475,6 +496,8 @@ static void SaveWatchForm(AppState& app) {
     w.reference = Trim(app.fReference);
     w.movement = Trim(app.fMovement);
     w.caseSize = Trim(app.fCaseSize);
+    w.serviceDate = Trim(app.fServiceDate);
+    w.batteryDate = Trim(app.fBatteryDate);
     w.notes = Trim(app.fNotes);
 
     if (!app.fImagePath.empty()) {
@@ -845,6 +868,12 @@ static void DrawAddWatchWindow(AppState& app) {
         ImGui::InputText("Reference", app.fReference, sizeof(app.fReference));
         ImGui::InputText("Movement", app.fMovement, sizeof(app.fMovement));
         ImGui::InputText("Case Size", app.fCaseSize, sizeof(app.fCaseSize));
+        ImGui::InputText("Service Date", app.fServiceDate, sizeof(app.fServiceDate));
+        ImGui::SameLine();
+        ImGui::TextDisabled("(YYYY-MM-DD)");
+        ImGui::InputText("Battery Replacement Date", app.fBatteryDate, sizeof(app.fBatteryDate));
+        ImGui::SameLine();
+        ImGui::TextDisabled("(YYYY-MM-DD)");
         ImGui::InputTextMultiline("Notes", app.fNotes, sizeof(app.fNotes), ImVec2(-1, 100));
 
         ImGui::Separator();
@@ -981,6 +1010,8 @@ static void DrawCollectionWindow(AppState& app) {
             if (!w.reference.empty()) { ImGui::Text("Reference:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.reference.c_str()); }
             if (!w.movement.empty())  { ImGui::Text("Movement:");  ImGui::SameLine(); ImGui::TextWrapped("%s", w.movement.c_str()); }
             if (!w.caseSize.empty())  { ImGui::Text("Case Size:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.caseSize.c_str()); }
+            if (!w.serviceDate.empty()) { ImGui::Text("Service Date:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.serviceDate.c_str()); }
+            if (!w.batteryDate.empty()) { ImGui::Text("Battery Replaced:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.batteryDate.c_str()); }
             if (!w.notes.empty()) {
                 ImGui::Spacing();
                 ImGui::Text("Notes:");
@@ -1394,27 +1425,34 @@ int main() {
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
 
+    AppState app;
+    app.exeDir = GetExeDir();
+    app.dataDir = app.exeDir / "data";
+    app.imagesDir = app.dataDir / "images";
+    app.dbPath = app.dataDir / "collection.db";
+    app.iniPath = app.dataDir / "layout.ini";
+    app.iniPathStr = app.iniPath.string();
+    {
+        std::error_code ec;
+        fs::create_directories(app.imagesDir, ec);
+    }
+    LoadCollection(app);
+
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO(); (void)io;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    io.IniFilename = app.iniPathStr.c_str();
+
+    ImGui::LoadIniSettingsFromDisk(io.IniFilename);
 
     ApplyGrayscaleTheme();
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 130");
 
-    AppState app;
-    app.exeDir = GetExeDir();
-    app.dataDir = app.exeDir / "data";
-    app.imagesDir = app.dataDir / "images";
-    app.dbPath = app.dataDir / "collection.db";
-    {
-        std::error_code ec;
-        fs::create_directories(app.imagesDir, ec);
-    }
-    LoadCollection(app);
+    if (app.showCollection) RequestFocus(app, "Collection");
 
     bool requestQuit = false;
     double lastTime = glfwGetTime();
@@ -1475,6 +1513,7 @@ int main() {
     }
 
     SaveCollection(app);
+    ImGui::SaveIniSettingsToDisk(io.IniFilename);
     for (auto& w : app.watches) FreeTexture(w);
 
     ImGui_ImplOpenGL3_Shutdown();

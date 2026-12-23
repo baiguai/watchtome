@@ -28,6 +28,8 @@ struct Watch {
     std::string reference;
     std::string movement;
     std::string caseSize;
+    std::string serviceDate;
+    std::string batteryDate;
     std::string notes;
     std::string imagePath; // stored relative to data dir
     unsigned int texture = 0;
@@ -46,6 +48,8 @@ struct AppState {
     fs::path dataDir;
     fs::path imagesDir;
     fs::path dbPath;
+    fs::path iniPath;
+    std::string iniPathStr;
 
     std::vector<Watch> watches;
     std::vector<JournalEntry> journal;
@@ -66,6 +70,8 @@ struct AppState {
     char fReference[128] = {};
     char fMovement[128] = {};
     char fCaseSize[64] = {};
+    char fServiceDate[32] = {};
+    char fBatteryDate[32] = {};
     char fNotes[1024] = {};
     std::string fImagePath; // absolute path picked
     char fImagePathBuf[1024] = {};
