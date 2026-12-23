@@ -1063,6 +1063,10 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
     ImGui::SetNextWindowSize(ImVec2(520, 0));
 
     if (ImGui::BeginPopupModal("Command Palette", &app.showCommandPalette, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        // Handle Escape key to close the palette
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            app.showCommandPalette = false;
+        }
         bool submitted = ImGui::InputText("##cmd", app.commandQuery, sizeof(app.commandQuery),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(-1);
