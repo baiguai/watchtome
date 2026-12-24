@@ -598,7 +598,7 @@ static void ApplyGrayscaleTheme() {
     c[ImGuiCol_TableRowBg]           = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
     c[ImGuiCol_TableRowBgAlt]        = ImVec4(1.00f, 1.00f, 1.00f, 0.03f);
     c[ImGuiCol_TextSelectedBg]       = ImVec4(0.45f, 0.45f, 0.45f, 0.50f);
-    c[ImGuiCol_NavHighlight]         = ImVec4(0.80f, 0.80f, 0.80f, 1.00f);
+    // c[ImGuiCol_NavHighlight]         = ImVec4(0.80f, 0.80f, 0.80f, 1.00f);
     c[ImGuiCol_ModalWindowDimBg]     = ImVec4(0.00f, 0.00f, 0.00f, 0.65f);
 }
 
