@@ -11,8 +11,10 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -43,6 +45,15 @@ struct JournalEntry {
     std::string notes;
 };
 
+struct MovementReading {
+    std::string id;
+    std::string watchId;
+    std::string date; // YYYY-MM-DD
+    double accuracy = 0.0;   // seconds per day
+    double beatError = 0.0;  // milliseconds
+    double amplitude = 0.0;  // degrees
+};
+
 struct AppState {
     fs::path exeDir;
     fs::path dataDir;
@@ -53,6 +64,7 @@ struct AppState {
 
     std::vector<Watch> watches;
     std::vector<JournalEntry> journal;
+    std::vector<MovementReading> readings;
     int selectedIndex = -1;
 
     bool showCollection = true;
@@ -60,6 +72,8 @@ struct AppState {
     bool showCommandPalette = false;
     bool showKeybindings = false;
     bool showJournal = false;
+    bool showMovementHealth = false;
+    bool showMovementReadingForm = false;
     bool requestDeleteConfirm = false;
 
     // add/edit form
@@ -98,6 +112,18 @@ struct AppState {
     int journalSelectedDay = 0;
     int journalWornSelection = 0;
     char journalNotes[2048] = {};
+
+    // movement health
+    std::string movementWatchId;
+    std::string movementSelectedReadingId;
+    std::string movementFormWatchId;
+    std::string paletteWatchId;
+    bool editingReading = false;
+    int editingReadingIndex = -1;
+    char fReadingDate[32] = {};
+    char fReadingAccuracy[32] = {};
+    char fReadingBeatError[32] = {};
+    char fReadingAmplitude[32] = {};
 
     // keyboard focus helpers
     std::string focusWindow; // title ID to focus on next frame

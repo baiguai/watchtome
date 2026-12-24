@@ -171,6 +171,7 @@ static void RequestFocus(AppState& app, const char* windowId) {
 }
 
 static void ApplyPendingFocus(AppState& app, const char* windowId) {
+    if (app.showCommandPalette) return;
     if (app.focusWindow == windowId) {
         ImGui::SetNextWindowFocus();
         app.focusWindow.clear();
@@ -212,10 +213,21 @@ static void SaveCollection(AppState& app) {
         f << "notes=" << EscapeField(j.notes) << "\n";
         f << "ENDJOURNAL\n";
     }
+    for (auto& r : app.readings) {
+        f << "READING\n";
+        f << "id=" << EscapeField(r.id) << "\n";
+        f << "watch=" << EscapeField(r.watchId) << "\n";
+        f << "date=" << EscapeField(r.date) << "\n";
+        f << "accuracy=" << r.accuracy << "\n";
+        f << "beatError=" << r.beatError << "\n";
+        f << "amplitude=" << r.amplitude << "\n";
+        f << "ENDREADING\n";
+    }
     f << "UISTATE\n";
     f << "collection=" << (app.showCollection ? 1 : 0) << "\n";
     f << "journal=" << (app.showJournal ? 1 : 0) << "\n";
     f << "keybindings=" << (app.showKeybindings ? 1 : 0) << "\n";
+    f << "movementHealth=" << (app.showMovementHealth ? 1 : 0) << "\n";
     f << "ENDUISTATE\n";
 }
 
@@ -223,18 +235,21 @@ static void LoadCollection(AppState& app) {
     for (auto& w : app.watches) FreeTexture(w);
     app.watches.clear();
     app.journal.clear();
+    app.readings.clear();
     std::ifstream f(app.dbPath, std::ios::binary);
     if (!f) return;
     std::string line;
     Watch cur;
     JournalEntry je;
+    MovementReading mr;
     bool inWatch = false;
     bool inJournal = false;
+    bool inReading = false;
     bool inUiState = false;
     std::string imageDataB64;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line == "WATCH") { cur = Watch(); inWatch = true; inJournal = false; imageDataB64.clear(); continue; }
+        if (line == "WATCH") { cur = Watch(); inWatch = true; inJournal = false; inReading = false; imageDataB64.clear(); continue; }
         if (line == "ENDWATCH") {
             if (inWatch) {
                 if (!imageDataB64.empty()) {
@@ -257,12 +272,18 @@ static void LoadCollection(AppState& app) {
             inWatch = false;
             continue;
         }
-        if (line == "UISTATE") { inUiState = true; inWatch = false; inJournal = false; continue; }
+        if (line == "UISTATE") { inUiState = true; inWatch = false; inJournal = false; inReading = false; continue; }
         if (line == "ENDUISTATE") { inUiState = false; continue; }
-        if (line == "JOURNAL") { je = JournalEntry(); inJournal = true; inWatch = false; continue; }
+        if (line == "JOURNAL") { je = JournalEntry(); inJournal = true; inWatch = false; inReading = false; continue; }
         if (line == "ENDJOURNAL") {
             if (inJournal && !je.date.empty()) app.journal.push_back(je);
             inJournal = false;
+            continue;
+        }
+        if (line == "READING") { mr = MovementReading(); inReading = true; inWatch = false; inJournal = false; continue; }
+        if (line == "ENDREADING") {
+            if (inReading && !mr.watchId.empty() && !mr.date.empty()) app.readings.push_back(mr);
+            inReading = false;
             continue;
         }
         auto eq = line.find('=');
@@ -285,11 +306,19 @@ static void LoadCollection(AppState& app) {
             if (key == "date") je.date = val;
             else if (key == "watch") je.watchIds.push_back(val);
             else if (key == "notes") je.notes = val;
+        } else if (inReading) {
+            if (key == "id") mr.id = val;
+            else if (key == "watch") mr.watchId = val;
+            else if (key == "date") mr.date = val;
+            else if (key == "accuracy") mr.accuracy = std::strtod(val.c_str(), nullptr);
+            else if (key == "beatError") mr.beatError = std::strtod(val.c_str(), nullptr);
+            else if (key == "amplitude") mr.amplitude = std::strtod(val.c_str(), nullptr);
         } else if (inUiState) {
             bool on = (val == "1");
             if (key == "collection") app.showCollection = on;
             else if (key == "journal") app.showJournal = on;
             else if (key == "keybindings") app.showKeybindings = on;
+            else if (key == "movementHealth") app.showMovementHealth = on;
         }
     }
     for (auto& w : app.watches) LoadWatchTexture(w, app.dataDir);
@@ -534,9 +563,14 @@ static void DeleteWatch(AppState& app, int idx) {
         std::error_code ec;
         fs::remove(app.dataDir / app.watches[idx].imagePath, ec);
     }
+    std::string deletedId = app.watches[idx].id;
     FreeTexture(app.watches[idx]);
     app.watches.erase(app.watches.begin() + idx);
     if (app.selectedIndex >= (int)app.watches.size()) app.selectedIndex = (int)app.watches.size() - 1;
+    app.readings.erase(std::remove_if(app.readings.begin(), app.readings.end(),
+        [&](const MovementReading& r) { return r.watchId == deletedId; }), app.readings.end());
+    if (app.movementWatchId == deletedId) app.movementWatchId.clear();
+    if (app.movementFormWatchId == deletedId) app.movementFormWatchId.clear();
     SaveCollection(app);
     SetStatus(app, "Watch deleted.");
 }
@@ -602,9 +636,460 @@ static void ApplyGrayscaleTheme() {
     c[ImGuiCol_ModalWindowDimBg]     = ImVec4(0.00f, 0.00f, 0.00f, 0.65f);
 }
 
+static std::string WatchLabel(const Watch& w) {
+    std::string label = w.brand;
+    if (!w.model.empty()) { if (!label.empty()) label += " "; label += w.model; }
+    if (label.empty()) label = "(untitled)";
+    return label;
+}
+
+static bool IsValidDateKey(const std::string& s) {
+    if (s.size() != 10 || s[4] != '-' || s[7] != '-') return false;
+    for (int i = 0; i < 10; ++i) {
+        if (i == 4 || i == 7) continue;
+        if (!std::isdigit((unsigned char)s[i])) return false;
+    }
+    int y = std::atoi(s.substr(0, 4).c_str());
+    int m = std::atoi(s.substr(5, 2).c_str());
+    int d = std::atoi(s.substr(8, 2).c_str());
+    return y >= 1900 && y <= 9999 && m >= 1 && m <= 12 && d >= 1 && d <= DaysInMonth(y, m);
+}
+
+static double DateToDayNumber(const std::string& date) {
+    int y = 0, m = 0, d = 0;
+    if (std::sscanf(date.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return 0.0;
+    if (m < 1 || m > 12) m = 1;
+    if (d < 1 || d > 31) d = 1;
+    y -= m <= 2;
+    const int era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (153 * (unsigned)(m + (m > 2 ? -3 : 9)) + 2) / 5 + (unsigned)d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return (double)(era * 146097 + (int)doe - 719468);
+}
+
+static bool ParseDouble(const char* text, double& out) {
+    const char* s = text;
+    while (*s == ' ' || *s == '\t') ++s;
+    if (*s == '\0') return false;
+    char* end = nullptr;
+    double v = std::strtod(s, &end);
+    if (end == s) return false;
+    while (*end == ' ' || *end == '\t') ++end;
+    if (*end != '\0') return false;
+    if (!std::isfinite(v)) return false;
+    out = v;
+    return true;
+}
+
+static int MovementWatchIndex(const AppState& app) {
+    for (int i = 0; i < (int)app.watches.size(); ++i)
+        if (app.watches[i].id == app.movementWatchId) return i;
+    return -1;
+}
+
+static void EnsureMovementWatch(AppState& app) {
+    if (MovementWatchIndex(app) >= 0) return;
+    if (app.selectedIndex >= 0 && app.selectedIndex < (int)app.watches.size())
+        app.movementWatchId = app.watches[app.selectedIndex].id;
+    else if (!app.watches.empty())
+        app.movementWatchId = app.watches[0].id;
+    else
+        app.movementWatchId.clear();
+    app.movementSelectedReadingId.clear();
+}
+
+static void SetMovementWatch(AppState& app, const std::string& watchId) {
+    if (FindWatch(app, watchId)) {
+        app.movementWatchId = watchId;
+        app.movementSelectedReadingId.clear();
+    }
+}
+
+static void ShiftMovementWatch(AppState& app, int delta) {
+    if (app.watches.empty()) return;
+    EnsureMovementWatch(app);
+    int idx = MovementWatchIndex(app);
+    idx = (idx + delta + (int)app.watches.size()) % (int)app.watches.size();
+    SetMovementWatch(app, app.watches[idx].id);
+}
+
+static std::vector<int> SortedReadingIndices(const AppState& app, const std::string& watchId) {
+    std::vector<int> out;
+    for (int i = 0; i < (int)app.readings.size(); ++i)
+        if (app.readings[i].watchId == watchId) out.push_back(i);
+    std::sort(out.begin(), out.end(), [&](int a, int b) {
+        const MovementReading& x = app.readings[a];
+        const MovementReading& y = app.readings[b];
+        if (x.date != y.date) return x.date < y.date;
+        return x.id < y.id;
+    });
+    return out;
+}
+
+static int FindReadingIndex(AppState& app, const std::string& id) {
+    for (int i = 0; i < (int)app.readings.size(); ++i)
+        if (app.readings[i].id == id) return i;
+    return -1;
+}
+
+static void ClearReadingForm(AppState& app) {
+    memset(app.fReadingDate, 0, sizeof(app.fReadingDate));
+    memset(app.fReadingAccuracy, 0, sizeof(app.fReadingAccuracy));
+    memset(app.fReadingBeatError, 0, sizeof(app.fReadingBeatError));
+    memset(app.fReadingAmplitude, 0, sizeof(app.fReadingAmplitude));
+    app.editingReading = false;
+    app.editingReadingIndex = -1;
+    app.movementFormWatchId.clear();
+}
+
+static void OpenAddReadingForm(AppState& app, const std::string& watchId) {
+    if (app.watches.empty()) { SetStatus(app, "Add a watch to the collection first."); return; }
+    std::string target = watchId;
+    if (!FindWatch(app, target)) {
+        EnsureMovementWatch(app);
+        target = app.movementWatchId;
+    }
+    if (!FindWatch(app, target)) target = app.watches[0].id;
+    ClearReadingForm(app);
+    app.movementFormWatchId = target;
+    std::time_t t = std::time(nullptr);
+    std::tm* now = std::localtime(&t);
+    snprintf(app.fReadingDate, sizeof(app.fReadingDate), "%s", DateKey(now->tm_year + 1900, now->tm_mon + 1, now->tm_mday).c_str());
+    app.showMovementHealth = true;
+    app.showMovementReadingForm = true;
+    RequestFocus(app, "Movement Health Reading");
+}
+
+static void OpenEditReadingForm(AppState& app, const std::string& readingId) {
+    int idx = FindReadingIndex(app, readingId);
+    if (idx < 0) { SetStatus(app, "No reading selected to edit."); return; }
+    const MovementReading& r = app.readings[idx];
+    ClearReadingForm(app);
+    app.editingReading = true;
+    app.editingReadingIndex = idx;
+    app.movementFormWatchId = r.watchId;
+    snprintf(app.fReadingDate, sizeof(app.fReadingDate), "%s", r.date.c_str());
+    snprintf(app.fReadingAccuracy, sizeof(app.fReadingAccuracy), "%.3f", r.accuracy);
+    snprintf(app.fReadingBeatError, sizeof(app.fReadingBeatError), "%.3f", r.beatError);
+    snprintf(app.fReadingAmplitude, sizeof(app.fReadingAmplitude), "%.1f", r.amplitude);
+    app.showMovementHealth = true;
+    app.showMovementReadingForm = true;
+    RequestFocus(app, "Movement Health Reading");
+}
+
+static void SubmitReadingForm(AppState& app) {
+    if (!app.showMovementReadingForm) return;
+    if (!FindWatch(app, app.movementFormWatchId)) { SetStatus(app, "Choose a watch for this reading."); return; }
+    std::string date = Trim(app.fReadingDate);
+    if (!IsValidDateKey(date)) { SetStatus(app, "Enter a valid date as YYYY-MM-DD."); return; }
+    double accuracy = 0.0, beatError = 0.0, amplitude = 0.0;
+    if (!ParseDouble(app.fReadingAccuracy, accuracy)) { SetStatus(app, "Enter a numeric accuracy (s/day)."); return; }
+    if (!ParseDouble(app.fReadingBeatError, beatError) || beatError < 0.0) { SetStatus(app, "Enter a non-negative beat error (ms)."); return; }
+    if (!ParseDouble(app.fReadingAmplitude, amplitude) || amplitude <= 0.0 || amplitude > 360.0) {
+        SetStatus(app, "Enter an amplitude between 0 and 360 degrees.");
+        return;
+    }
+    MovementReading r;
+    if (app.editingReading && app.editingReadingIndex >= 0 && app.editingReadingIndex < (int)app.readings.size())
+        r = app.readings[app.editingReadingIndex];
+    else
+        r.id = MakeId();
+    r.watchId = app.movementFormWatchId;
+    r.date = date;
+    r.accuracy = accuracy;
+    r.beatError = beatError;
+    r.amplitude = amplitude;
+    if (app.editingReading && app.editingReadingIndex >= 0 && app.editingReadingIndex < (int)app.readings.size()) {
+        app.readings[app.editingReadingIndex] = r;
+        SetStatus(app, "Reading updated.");
+    } else {
+        app.readings.push_back(r);
+        SetStatus(app, "Reading added.");
+    }
+    SetMovementWatch(app, r.watchId);
+    app.movementSelectedReadingId = r.id;
+    SaveCollection(app);
+    app.showMovementReadingForm = false;
+    ClearReadingForm(app);
+}
+
+static void DeleteReading(AppState& app, const std::string& id) {
+    int idx = FindReadingIndex(app, id);
+    if (idx < 0) { SetStatus(app, "No reading selected to delete."); return; }
+    app.readings.erase(app.readings.begin() + idx);
+    if (app.movementSelectedReadingId == id) app.movementSelectedReadingId.clear();
+    SaveCollection(app);
+    SetStatus(app, "Reading deleted.");
+}
+
+static void ShiftMovementReading(AppState& app, int delta) {
+    EnsureMovementWatch(app);
+    std::vector<int> order = SortedReadingIndices(app, app.movementWatchId);
+    if (order.empty()) { app.movementSelectedReadingId.clear(); return; }
+    int pos = -1;
+    for (int i = 0; i < (int)order.size(); ++i)
+        if (app.readings[order[i]].id == app.movementSelectedReadingId) { pos = i; break; }
+    if (pos < 0) pos = delta > 0 ? 0 : (int)order.size() - 1;
+    else pos = (pos + delta + (int)order.size()) % (int)order.size();
+    app.movementSelectedReadingId = app.readings[order[pos]].id;
+}
+
+struct GraphPoint {
+    double x = 0.0;
+    double y = 0.0;
+    std::string date;
+};
+
+static void DrawLineGraph(const char* label, const char* unit, const std::vector<GraphPoint>& pts,
+                          double xlo, double xhi, bool includeZero, bool showDates) {
+    ImVec2 cursor = ImGui::GetCursorScreenPos();
+    float availW = ImGui::GetContentRegionAvail().x;
+    float h = showDates ? 160.0f : 142.0f;
+    float padL = 64.0f, padR = 18.0f, padT = 22.0f, padB = showDates ? 30.0f : 12.0f;
+    float plotW = std::max(20.0f, availW - padL - padR);
+    float plotH = std::max(20.0f, h - padT - padB);
+    ImVec2 p0(cursor.x + padL, cursor.y + padT);
+    ImVec2 p1(p0.x + plotW, p0.y + plotH);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddText(ImVec2(cursor.x + 4, cursor.y + 2), IM_COL32(235, 235, 235, 255), label);
+    dl->AddRectFilled(p0, p1, IM_COL32(20, 20, 20, 255));
+    dl->AddRect(p0, p1, IM_COL32(90, 90, 90, 255));
+    ImGui::Dummy(ImVec2(availW, h));
+
+    if (pts.empty()) {
+        dl->AddText(ImVec2(p0.x + plotW * 0.5f - 45, p0.y + plotH * 0.5f - 7), IM_COL32(130, 130, 130, 255), "No readings");
+        return;
+    }
+
+    double lo = pts[0].y, hi = pts[0].y;
+    for (const auto& p : pts) { lo = std::min(lo, p.y); hi = std::max(hi, p.y); }
+    if (includeZero) { lo = std::min(lo, 0.0); hi = std::max(hi, 0.0); }
+    double span = hi - lo;
+    if (span < 1e-6) {
+        double pad = std::max(1.0, std::abs(hi) * 0.1);
+        lo -= pad; hi += pad; span = hi - lo;
+    } else {
+        double pad = span * 0.12;
+        lo -= pad; hi += pad; span = hi - lo;
+    }
+    if (xhi - xlo < 1e-9) { xlo -= 1.0; xhi += 1.0; }
+
+    auto mapX = [&](double x) { return p0.x + (float)((x - xlo) / (xhi - xlo)) * plotW; };
+    auto mapY = [&](double y) { return p1.y - (float)((y - lo) / span) * plotH; };
+
+    char txt[64];
+    for (int i = 0; i <= 4; ++i) {
+        float t = i / 4.0f;
+        float y = p1.y - t * plotH;
+        double v = lo + t * span;
+        dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), IM_COL32(48, 48, 48, 255));
+        snprintf(txt, sizeof(txt), "%.2f", v);
+        dl->AddText(ImVec2(p0.x - 60, y - 7), IM_COL32(155, 155, 155, 255), txt);
+    }
+    if (includeZero && lo < 0.0 && hi > 0.0) {
+        float y = mapY(0.0);
+        dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), IM_COL32(115, 115, 115, 255));
+    }
+
+    for (size_t i = 0; i < pts.size(); ++i) {
+        float x = mapX(pts[i].x), y = mapY(pts[i].y);
+        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), IM_COL32(38, 38, 38, 255));
+        if (i > 0) {
+            float px = mapX(pts[i - 1].x), py = mapY(pts[i - 1].y);
+            dl->AddLine(ImVec2(px, py), ImVec2(x, y), IM_COL32(240, 240, 240, 255), 2.0f);
+        }
+        dl->AddCircleFilled(ImVec2(x, y), 4.0f, IM_COL32(250, 250, 250, 255));
+    }
+
+    if (showDates) {
+        int stride = std::max(1, (int)((pts.size() + 5) / 6));
+        for (size_t i = 0; i < pts.size(); i += (size_t)stride) {
+            float x = std::min(std::max(p0.x, mapX(pts[i].x) - 30.0f), p1.x - 62.0f);
+            dl->AddText(ImVec2(x, p1.y + 7), IM_COL32(165, 165, 165, 255), pts[i].date.c_str());
+        }
+        if ((pts.size() - 1) % (size_t)stride != 0) {
+            float x = p1.x - 62.0f;
+            dl->AddText(ImVec2(x, p1.y + 7), IM_COL32(165, 165, 165, 255), pts.back().date.c_str());
+        }
+    }
+
+    for (size_t i = 0; i < pts.size(); ++i) {
+        float x = mapX(pts[i].x), y = mapY(pts[i].y);
+        ImGui::PushID((int)i);
+        ImGui::SetCursorScreenPos(ImVec2(x - 6.0f, y - 6.0f));
+        ImGui::InvisibleButton("##point", ImVec2(12.0f, 12.0f));
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s\n%s: %.3f %s", pts[i].date.c_str(), label, pts[i].y, unit);
+        ImGui::PopID();
+    }
+    ImGui::SetCursorScreenPos(ImVec2(cursor.x, cursor.y + h));
+    ImGui::Spacing();
+}
+
+static void DrawMovementReadingForm(AppState& app) {
+    if (!app.showMovementReadingForm) return;
+    ImGui::SetNextWindowSize(ImVec2(480, 340), ImGuiCond_FirstUseEver);
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ApplyPendingFocus(app, "Movement Health Reading");
+    const char* title = app.editingReading ? "Edit Reading###MHReading" : "Add Reading###MHReading";
+    if (ImGui::Begin(title, &app.showMovementReadingForm)) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                app.showMovementReadingForm = false;
+                ClearReadingForm(app);
+            }
+            if (ImGui::GetIO().KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)))
+                SubmitReadingForm(app);
+        }
+        int formWidx = -1;
+        for (int i = 0; i < (int)app.watches.size(); ++i)
+            if (app.watches[i].id == app.movementFormWatchId) { formWidx = i; break; }
+        if (formWidx < 0 && !app.watches.empty()) {
+            formWidx = 0;
+            app.movementFormWatchId = app.watches[0].id;
+        }
+
+        if (app.watches.empty()) {
+            ImGui::TextDisabled("No watches in collection.");
+        } else {
+            if (ImGui::Button("<##formPrevWatch")) {
+                formWidx = (formWidx - 1 + (int)app.watches.size()) % (int)app.watches.size();
+                app.movementFormWatchId = app.watches[formWidx].id;
+            }
+            ImGui::SameLine();
+            if (ImGui::BeginCombo("Watch", WatchLabel(app.watches[formWidx]).c_str())) {
+                for (int i = 0; i < (int)app.watches.size(); ++i) {
+                    bool isSel = (i == formWidx);
+                    if (ImGui::Selectable(WatchLabel(app.watches[i]).c_str(), isSel)) {
+                        formWidx = i;
+                        app.movementFormWatchId = app.watches[i].id;
+                    }
+                    if (isSel) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(">##formNextWatch")) {
+                formWidx = (formWidx + 1) % (int)app.watches.size();
+                app.movementFormWatchId = app.watches[formWidx].id;
+            }
+        }
+        ImGui::Separator();
+        ImGui::InputText("Date", app.fReadingDate, sizeof(app.fReadingDate));
+        ImGui::SameLine();
+        ImGui::TextDisabled("(YYYY-MM-DD)");
+        ImGui::InputText("Accuracy (s/day)", app.fReadingAccuracy, sizeof(app.fReadingAccuracy));
+        ImGui::InputText("Beat Error (ms)", app.fReadingBeatError, sizeof(app.fReadingBeatError));
+        ImGui::InputText("Amplitude (degrees)", app.fReadingAmplitude, sizeof(app.fReadingAmplitude));
+        ImGui::TextDisabled("Accuracy is negative for slow, positive for fast.");
+        ImGui::Separator();
+        if (ImGui::Button(app.editingReading ? "Save Reading" : "Add Reading")) {
+            SubmitReadingForm(app);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel##reading")) {
+            app.showMovementReadingForm = false;
+            ClearReadingForm(app);
+        }
+    }
+    ImGui::End();
+}
+
+static void DrawMovementHealthWindow(AppState& app) {
+    if (!app.showMovementHealth) return;
+    EnsureMovementWatch(app);
+    ImGui::SetNextWindowSize(ImVec2(1020, 680), ImGuiCond_FirstUseEver);
+    ApplyPendingFocus(app, "Movement Health");
+    if (ImGui::Begin("Movement Health", &app.showMovementHealth)) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+            ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
+            app.showMovementHealth = false;
+        }
+        if (app.watches.empty()) {
+            ImGui::TextDisabled("Add a watch to the collection to track its movement health.");
+        } else {
+            int widx = MovementWatchIndex(app);
+            if (widx < 0) { EnsureMovementWatch(app); widx = MovementWatchIndex(app); }
+            if (ImGui::Button("<##mhPrevWatch")) ShiftMovementWatch(app, -1);
+            ImGui::SameLine();
+            ImGui::Text("Watch: %s", WatchLabel(app.watches[widx]).c_str());
+            ImGui::SameLine();
+            if (ImGui::Button(">##mhNextWatch")) ShiftMovementWatch(app, 1);
+            ImGui::SameLine();
+            if (ImGui::Button("Add Reading")) OpenAddReadingForm(app, app.movementWatchId);
+
+            ImGui::Separator();
+
+            std::vector<int> order = SortedReadingIndices(app, app.movementWatchId);
+            std::vector<GraphPoint> accuracyPts, beatPts, ampPts;
+            for (int i : order) {
+                const MovementReading& r = app.readings[i];
+                double x = DateToDayNumber(r.date);
+                accuracyPts.push_back({x, r.accuracy, r.date});
+                beatPts.push_back({x, r.beatError, r.date});
+                ampPts.push_back({x, r.amplitude, r.date});
+            }
+            double xlo = accuracyPts.empty() ? 0.0 : accuracyPts.front().x;
+            double xhi = accuracyPts.empty() ? 1.0 : accuracyPts.back().x;
+            if (xhi - xlo < 1e-9) {
+                for (size_t i = 0; i < accuracyPts.size(); ++i) {
+                    accuracyPts[i].x = (double)i;
+                    beatPts[i].x = (double)i;
+                    ampPts[i].x = (double)i;
+                }
+                xlo = 0.0;
+                xhi = std::max(1.0, (double)accuracyPts.size() - 1);
+            }
+
+            ImGui::BeginChild("##mhtrends", ImVec2(-320, 0), true);
+            DrawLineGraph("Accuracy (s/day, +fast / -slow)", "s/day", accuracyPts, xlo, xhi, true, false);
+            DrawLineGraph("Beat Error (ms)", "ms", beatPts, xlo, xhi, true, false);
+            DrawLineGraph("Amplitude (degrees)", "deg", ampPts, xlo, xhi, false, true);
+            ImGui::EndChild();
+
+            ImGui::SameLine();
+
+            ImGui::BeginChild("##mhreadings", ImVec2(0, 0), true);
+            ImGui::Text("Readings (%zu)", order.size());
+            ImGui::Separator();
+            bool listFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput;
+            if (listFocused) {
+                if (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) ShiftMovementReading(app, 1);
+                if (ImGui::IsKeyPressed(ImGuiKey_K) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) ShiftMovementReading(app, -1);
+                if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_E)) OpenEditReadingForm(app, app.movementSelectedReadingId);
+                if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_X)) DeleteReading(app, app.movementSelectedReadingId);
+            }
+            if (order.empty()) {
+                ImGui::TextDisabled("No readings for this watch yet.");
+                ImGui::TextDisabled("Use 'Add Reading' or the command palette.");
+            }
+            for (int i : order) {
+                const MovementReading& r = app.readings[i];
+                bool selected = (app.movementSelectedReadingId == r.id);
+                char buf[160];
+                snprintf(buf, sizeof(buf), "%s  A:%+.2f  BE:%.2f  Amp:%.0f##mhr%s",
+                         r.date.c_str(), r.accuracy, r.beatError, r.amplitude, r.id.c_str());
+                if (ImGui::Selectable(buf, selected)) app.movementSelectedReadingId = r.id;
+                if (selected && (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_K) ||
+                                 ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)))
+                    ImGui::SetScrollHereY(0.5f);
+            }
+            ImGui::Separator();
+            if (ImGui::Button("Edit##mh")) OpenEditReadingForm(app, app.movementSelectedReadingId);
+            ImGui::SameLine();
+            if (ImGui::Button("Delete##mh")) DeleteReading(app, app.movementSelectedReadingId);
+            ImGui::EndChild();
+        }
+    }
+    ImGui::End();
+    DrawMovementReadingForm(app);
+}
+
 struct CommandItem {
-    const char* name;
-    const char* hint;
+    std::string name;
+    std::string hint;
     void (*action)(AppState&);
 };
 
@@ -684,6 +1169,78 @@ static void CmdJournalNextMonth(AppState& app) { ShiftJournalMonth(app, 1); }
 static void CmdJournalToday(AppState& app) { GoJournalToday(app); }
 static void CmdSave(AppState& app) { SaveCollection(app); SetStatus(app, "Collection saved."); }
 static void CmdShowKeybindings(AppState& app) { app.showKeybindings = true; RequestFocus(app, "Keybindings"); }
+static void CmdShowMovementHealth(AppState& app) {
+    EnsureMovementWatch(app);
+    app.showMovementHealth = true;
+    RequestFocus(app, "Movement Health");
+}
+static void CmdMovementHealthViewWatch(AppState& app) {
+    SetMovementWatch(app, app.paletteWatchId);
+    EnsureMovementWatch(app);
+    app.showMovementHealth = true;
+    RequestFocus(app, "Movement Health");
+}
+static void CmdMovementHealthLogForWatch(AppState& app) {
+    OpenAddReadingForm(app, app.paletteWatchId);
+}
+static void CmdMovementHealthAddReading(AppState& app) {
+    OpenAddReadingForm(app, app.movementWatchId);
+}
+static void CmdMovementHealthSubmitReading(AppState& app) {
+    if (app.showMovementReadingForm) SubmitReadingForm(app);
+    else SetStatus(app, "No reading form is open.");
+}
+static void CmdMovementHealthCancelReading(AppState& app) {
+    if (app.showMovementReadingForm) {
+        app.showMovementReadingForm = false;
+        ClearReadingForm(app);
+        SetStatus(app, "Reading form cancelled.");
+    } else SetStatus(app, "No reading form is open.");
+}
+static void CmdMovementHealthEditReading(AppState& app) {
+    OpenEditReadingForm(app, app.movementSelectedReadingId);
+}
+static void CmdMovementHealthDeleteReading(AppState& app) {
+    DeleteReading(app, app.movementSelectedReadingId);
+}
+static void CmdMovementHealthPrevWatch(AppState& app) {
+    app.showMovementHealth = true;
+    ShiftMovementWatch(app, -1);
+    RequestFocus(app, "Movement Health");
+}
+static void CmdMovementHealthNextWatch(AppState& app) {
+    app.showMovementHealth = true;
+    ShiftMovementWatch(app, 1);
+    RequestFocus(app, "Movement Health");
+}
+static void CmdMovementHealthPrevReading(AppState& app) {
+    app.showMovementHealth = true;
+    ShiftMovementReading(app, -1);
+    RequestFocus(app, "Movement Health");
+}
+static void CmdMovementHealthNextReading(AppState& app) {
+    app.showMovementHealth = true;
+    ShiftMovementReading(app, 1);
+    RequestFocus(app, "Movement Health");
+}
+static void CmdMovementHealthFormPrevWatch(AppState& app) {
+    if (app.watches.empty()) return;
+    int idx = -1;
+    for (int i = 0; i < (int)app.watches.size(); ++i)
+        if (app.watches[i].id == app.movementFormWatchId) { idx = i; break; }
+    idx = (idx - 1 + (int)app.watches.size()) % (int)app.watches.size();
+    app.movementFormWatchId = app.watches[idx].id;
+    RequestFocus(app, "Movement Health Reading");
+}
+static void CmdMovementHealthFormNextWatch(AppState& app) {
+    if (app.watches.empty()) return;
+    int idx = -1;
+    for (int i = 0; i < (int)app.watches.size(); ++i)
+        if (app.watches[i].id == app.movementFormWatchId) { idx = i; break; }
+    idx = (idx + 1) % (int)app.watches.size();
+    app.movementFormWatchId = app.watches[idx].id;
+    RequestFocus(app, "Movement Health Reading");
+}
 static const CommandItem kCommands[] = {
     { "Add Watch",              "Create a new watch entry",          CmdAddWatch },
     { "Edit Watch",             "Edit the selected watch",           CmdEditWatch },
@@ -695,6 +1252,18 @@ static const CommandItem kCommands[] = {
     { "Journal: Previous Month","Go back one month",                 CmdJournalPrevMonth },
     { "Journal: Next Month",    "Go forward one month",              CmdJournalNextMonth },
     { "Journal: Today",         "Jump to today",                     CmdJournalToday },
+    { "Show Movement Health",   "Open movement health graphs",       CmdShowMovementHealth },
+    { "Movement Health: Add Reading",       "Open reading entry form",         CmdMovementHealthAddReading },
+    { "Movement Health: Submit Reading",    "Save the reading form",           CmdMovementHealthSubmitReading },
+    { "Movement Health: Cancel Reading",    "Close the reading form",          CmdMovementHealthCancelReading },
+    { "Movement Health: Edit Reading",      "Edit the selected reading",       CmdMovementHealthEditReading },
+    { "Movement Health: Delete Reading",    "Delete the selected reading",     CmdMovementHealthDeleteReading },
+    { "Movement Health: Previous Watch",    "View previous watch's readings",  CmdMovementHealthPrevWatch },
+    { "Movement Health: Next Watch",        "View next watch's readings",      CmdMovementHealthNextWatch },
+    { "Movement Health: Previous Reading",  "Select previous reading",         CmdMovementHealthPrevReading },
+    { "Movement Health: Next Reading",      "Select next reading",             CmdMovementHealthNextReading },
+    { "Movement Health: Form Prev Watch",   "Choose previous watch in form",   CmdMovementHealthFormPrevWatch },
+    { "Movement Health: Form Next Watch",   "Choose next watch in form",       CmdMovementHealthFormNextWatch },
     { "Save Collection",        "Save data to disk",                 CmdSave },
     { "Keybindings",            "Show keyboard shortcuts",           CmdShowKeybindings },
 };
@@ -1071,10 +1640,21 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(-1);
 
+        // build command list (static commands plus per-watch movement health actions)
+        std::vector<CommandItem> commands(kCommands, kCommands + kCommandCount);
+        std::vector<std::string> commandWatchIds(commands.size());
+        for (const auto& w : app.watches) {
+            std::string label = WatchLabel(w);
+            commandWatchIds.push_back(w.id);
+            commands.push_back({ "Movement Health: View " + label, "Show readings and graph for " + label, CmdMovementHealthViewWatch });
+            commandWatchIds.push_back(w.id);
+            commands.push_back({ "Movement Health: Log for " + label, "Add a reading for " + label, CmdMovementHealthLogForWatch });
+        }
+
         // build filtered list
         std::vector<int> matches;
-        for (int i = 0; i < kCommandCount; ++i) {
-            if (ContainsCI(kCommands[i].name, app.commandQuery) || ContainsCI(kCommands[i].hint, app.commandQuery))
+        for (int i = 0; i < (int)commands.size(); ++i) {
+            if (ContainsCI(commands[i].name, app.commandQuery) || ContainsCI(commands[i].hint, app.commandQuery))
                 matches.push_back(i);
         }
         // extra command: quit
@@ -1099,9 +1679,10 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
         for (int mi = 0; mi < (int)matches.size(); ++mi) {
             int ci = matches[mi];
             bool selected = (idxShown == app.commandSelection);
-            std::string label = std::string(kCommands[ci].name) + "##cmd" + std::to_string(ci);
+            std::string label = commands[ci].name + "##cmd" + std::to_string(ci);
             if (ImGui::Selectable(label.c_str(), selected)) {
-                kCommands[ci].action(app);
+                app.paletteWatchId = commandWatchIds[ci];
+                commands[ci].action(app);
                 app.showCommandPalette = false;
                 app.commandQuery[0] = '\0';
                 app.commandSelection = 0;
@@ -1109,7 +1690,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
             }
             if (selected) ImGui::SetItemDefaultFocus();
             ImGui::SameLine(260);
-            ImGui::TextDisabled("%s", kCommands[ci].hint);
+            ImGui::TextDisabled("%s", commands[ci].hint.c_str());
             idxShown++;
         }
         if (showQuit) {
@@ -1132,7 +1713,9 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
         if (submitted && total > 0) {
             // execute selected
             if (app.commandSelection < (int)matches.size()) {
-                kCommands[matches[app.commandSelection]].action(app);
+                int ci = matches[app.commandSelection];
+                app.paletteWatchId = commandWatchIds[ci];
+                commands[ci].action(app);
             } else {
                 requestQuit = true;
             }
@@ -1205,6 +1788,17 @@ static void DrawKeybindingsWindow(AppState& app) {
         ImGui::BulletText("Enter        : Focus worn watches list");
         ImGui::BulletText("j/k, Space   : Navigate / toggle worn watch");
         ImGui::BulletText("n            : Focus notes");
+        ImGui::Spacing();
+
+        ImGui::TextUnformatted("Movement Health");
+        ImGui::Separator();
+        ImGui::BulletText("Ctrl+/  : Everything is available in the command palette");
+        ImGui::BulletText("        (open, choose watch, add/edit/delete reading, submit)");
+        ImGui::BulletText("j/k, Up/Down : Select previous / next reading");
+        ImGui::BulletText("Enter / e    : Edit selected reading");
+        ImGui::BulletText("x / Del      : Delete selected reading");
+        ImGui::BulletText("Ctrl+Enter   : Save reading form");
+        ImGui::BulletText("Esc          : Close reading form / window");
         ImGui::Spacing();
 
         ImGui::TextUnformatted("File Picker (image browse)");
@@ -1500,6 +2094,7 @@ int main() {
         DrawCollectionWindow(app);
         DrawAddWatchWindow(app);
         DrawJournalWindow(app);
+        DrawMovementHealthWindow(app);
         DrawCommandPalette(app, requestQuit);
         DrawKeybindingsWindow(app);
         DrawStatusBar(app);
