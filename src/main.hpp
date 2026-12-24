@@ -4,6 +4,7 @@
 #include <GL/gl.h>
 #include <GLFW/glfw3.h>
 #include "imgui.h"
+#include "imgui_stdlib.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 
@@ -11,8 +12,10 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -27,7 +30,13 @@ struct Watch {
     std::string model;
     std::string reference;
     std::string movement;
+    std::string battery;
     std::string caseSize;
+    std::string caseHeight;
+    std::string lugToLug;
+    std::string lugWidth;
+    std::string crystal;
+    std::string waterResistance;
     std::string serviceDate;
     std::string batteryDate;
     std::string notes;
@@ -43,6 +52,15 @@ struct JournalEntry {
     std::string notes;
 };
 
+struct MovementReading {
+    std::string id;
+    std::string watchId;
+    std::string date; // YYYY-MM-DD
+    double accuracy = 0.0;   // seconds per day
+    double beatError = 0.0;  // milliseconds
+    double amplitude = 0.0;  // degrees
+};
+
 struct AppState {
     fs::path exeDir;
     fs::path dataDir;
@@ -53,6 +71,7 @@ struct AppState {
 
     std::vector<Watch> watches;
     std::vector<JournalEntry> journal;
+    std::vector<MovementReading> readings;
     int selectedIndex = -1;
 
     bool showCollection = true;
@@ -60,6 +79,11 @@ struct AppState {
     bool showCommandPalette = false;
     bool showKeybindings = false;
     bool showJournal = false;
+    bool showMovementHealth = false;
+    bool showMovementReadingForm = false;
+    bool showWatchDatabase = false;
+    bool showCollectionTrends = false;
+    bool showThemes = false;
     bool requestDeleteConfirm = false;
 
     // add/edit form
@@ -68,8 +92,14 @@ struct AppState {
     char fBrand[128] = {};
     char fModel[128] = {};
     char fReference[128] = {};
-    char fMovement[128] = {};
+    char fMovementType[64] = {};
+    char fBattery[128] = {};
     char fCaseSize[64] = {};
+    char fCaseHeight[64] = {};
+    char fLugToLug[64] = {};
+    char fLugWidth[64] = {};
+    char fCrystal[128] = {};
+    char fWaterResistance[64] = {};
     char fServiceDate[32] = {};
     char fBatteryDate[32] = {};
     char fNotes[1024] = {};
@@ -98,6 +128,27 @@ struct AppState {
     int journalSelectedDay = 0;
     int journalWornSelection = 0;
     char journalNotes[2048] = {};
+
+    // themes
+    int activeTheme = 0;
+    int themeBeforeDialog = 0;
+    int themeSelection = 0;
+    int themesIgnoreEnterFrames = 0;
+
+    // watch database
+    char databaseFilter[128] = {};
+
+    // movement health
+    std::string movementWatchId;
+    std::string movementSelectedReadingId;
+    std::string movementFormWatchId;
+    std::string palettePayload;
+    bool editingReading = false;
+    int editingReadingIndex = -1;
+    char fReadingDate[32] = {};
+    char fReadingAccuracy[32] = {};
+    char fReadingBeatError[32] = {};
+    char fReadingAmplitude[32] = {};
 
     // keyboard focus helpers
     std::string focusWindow; // title ID to focus on next frame
