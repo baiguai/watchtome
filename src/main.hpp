@@ -4,6 +4,7 @@
 #include <GL/gl.h>
 #include <GLFW/glfw3.h>
 #include "imgui.h"
+#include "imgui_stdlib.h"
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 
@@ -29,7 +30,13 @@ struct Watch {
     std::string model;
     std::string reference;
     std::string movement;
+    std::string battery;
     std::string caseSize;
+    std::string caseHeight;
+    std::string lugToLug;
+    std::string lugWidth;
+    std::string crystal;
+    std::string waterResistance;
     std::string serviceDate;
     std::string batteryDate;
     std::string notes;
@@ -74,6 +81,9 @@ struct AppState {
     bool showJournal = false;
     bool showMovementHealth = false;
     bool showMovementReadingForm = false;
+    bool showWatchDatabase = false;
+    bool showCollectionTrends = false;
+    bool showThemes = false;
     bool requestDeleteConfirm = false;
 
     // add/edit form
@@ -82,8 +92,14 @@ struct AppState {
     char fBrand[128] = {};
     char fModel[128] = {};
     char fReference[128] = {};
-    char fMovement[128] = {};
+    char fMovementType[64] = {};
+    char fBattery[128] = {};
     char fCaseSize[64] = {};
+    char fCaseHeight[64] = {};
+    char fLugToLug[64] = {};
+    char fLugWidth[64] = {};
+    char fCrystal[128] = {};
+    char fWaterResistance[64] = {};
     char fServiceDate[32] = {};
     char fBatteryDate[32] = {};
     char fNotes[1024] = {};
@@ -113,11 +129,20 @@ struct AppState {
     int journalWornSelection = 0;
     char journalNotes[2048] = {};
 
+    // themes
+    int activeTheme = 0;
+    int themeBeforeDialog = 0;
+    int themeSelection = 0;
+    int themesIgnoreEnterFrames = 0;
+
+    // watch database
+    char databaseFilter[128] = {};
+
     // movement health
     std::string movementWatchId;
     std::string movementSelectedReadingId;
     std::string movementFormWatchId;
-    std::string paletteWatchId;
+    std::string palettePayload;
     bool editingReading = false;
     int editingReadingIndex = -1;
     char fReadingDate[32] = {};
