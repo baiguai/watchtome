@@ -1,0 +1,111 @@
+#ifndef MAIN_HPP
+#define MAIN_HPP
+
+#include <GL/gl.h>
+#include <GLFW/glfw3.h>
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+struct Watch {
+    std::string id;
+    std::string brand;
+    std::string model;
+    std::string reference;
+    std::string movement;
+    std::string caseSize;
+    std::string serviceDate;
+    std::string batteryDate;
+    std::string notes;
+    std::string imagePath; // stored relative to data dir
+    unsigned int texture = 0;
+    int imageWidth = 0;
+    int imageHeight = 0;
+};
+
+struct JournalEntry {
+    std::string date; // YYYY-MM-DD
+    std::vector<std::string> watchIds;
+    std::string notes;
+};
+
+struct AppState {
+    fs::path exeDir;
+    fs::path dataDir;
+    fs::path imagesDir;
+    fs::path dbPath;
+    fs::path iniPath;
+    std::string iniPathStr;
+
+    std::vector<Watch> watches;
+    std::vector<JournalEntry> journal;
+    int selectedIndex = -1;
+
+    bool showCollection = true;
+    bool showAddWatch = false;
+    bool showCommandPalette = false;
+    bool showKeybindings = false;
+    bool showJournal = false;
+    bool requestDeleteConfirm = false;
+
+    // add/edit form
+    bool editing = false;
+    int editingIndex = -1;
+    char fBrand[128] = {};
+    char fModel[128] = {};
+    char fReference[128] = {};
+    char fMovement[128] = {};
+    char fCaseSize[64] = {};
+    char fServiceDate[32] = {};
+    char fBatteryDate[32] = {};
+    char fNotes[1024] = {};
+    std::string fImagePath; // absolute path picked
+    char fImagePathBuf[1024] = {};
+    std::string fExistingImage; // existing relative path when editing
+    std::string statusMessage;
+    float statusTime = 0.0f;
+
+    // command palette
+    char commandQuery[128] = {};
+    int commandSelection = 0;
+
+    // file dialog
+    bool showFileDialog = false;
+    fs::path fileDialogDir;
+    std::string fileDialogSelected;
+    char fileDialogPathBuf[1024] = {};
+    std::vector<fs::directory_entry> fileDialogEntries;
+    int fileDialogSelection = 0;
+    bool fileDialogShowAll = false;
+
+    // journal
+    int journalYear = 0;
+    int journalMonth = 0; // 1-12
+    int journalSelectedDay = 0;
+    int journalWornSelection = 0;
+    char journalNotes[2048] = {};
+
+    // keyboard focus helpers
+    std::string focusWindow; // title ID to focus on next frame
+    bool fileDialogFocusPath = false;
+    bool fileDialogFocusList = false;
+    bool journalFocusNotes = false;
+    bool journalFocusWorn = false;
+    bool formFocusBrand = false;
+};
+
+#endif
