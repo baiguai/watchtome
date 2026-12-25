@@ -138,6 +138,10 @@ struct AppState {
     // watch database
     char databaseFilter[128] = {};
 
+    // trends
+    int trendView = 0; // 0=most worn, 1=case size
+    int trendYear = 0; // 0=current
+
     // movement health
     std::string movementWatchId;
     std::string movementSelectedReadingId;

@@ -795,6 +795,20 @@ static bool ParseDouble(const char* text, double& out) {
     return true;
 }
 
+static bool ParseCaseSizeMm(const std::string& s, double& outMm) {
+    std::string t = Trim(s);
+    if (t.empty()) return false;
+    // accept "40", "40mm", "40 mm"
+    std::string num;
+    for (size_t i = 0; i < t.size(); ++i) {
+        char c = t[i];
+        if ((c >= '0' && c <= '9') || c == '.' || (c == '-' && num.empty())) num += c;
+        else if (!num.empty()) break;
+    }
+    if (num.empty()) return false;
+    return ParseDouble(num.c_str(), outMm);
+}
+
 static bool IsMovementHealthWatch(const Watch& w) {
     return !IsBatteryMovementType(w.movement);
 }
@@ -1411,7 +1425,7 @@ static const CommandItem kCommands[] = {
     { "Journal: Next Month",    "Go forward one month",              CmdJournalNextMonth },
     { "Journal: Today",         "Jump to today",                     CmdJournalToday },
     { "Show Watch Database",    "Open editable watch data table",    CmdShowWatchDatabase },
-    { "Show Collection Trends", "Most worn watches this year",       CmdShowCollectionTrends },
+    { "Show Collection Trends", "Wear and case size trends",         CmdShowCollectionTrends },
     { "Show Movement Health",   "Open movement health graphs",       CmdShowMovementHealth },
     { "Movement Health: Add Reading",       "Open reading entry form",         CmdMovementHealthAddReading },
     { "Movement Health: Submit Reading",    "Save the reading form",           CmdMovementHealthSubmitReading },
@@ -2181,8 +2195,9 @@ static void DrawKeybindingsWindow(AppState& app) {
         ImGui::TextUnformatted("Collection Trends");
         ImGui::Separator();
         ImGui::BulletText("Ctrl+/  : Open via 'Show Collection Trends'");
-        ImGui::BulletText("        : Ranks watches by days worn this year (from Journal)");
-        ImGui::BulletText("Click a bar to select that watch in the collection");
+        ImGui::BulletText("View    : Switch between Most Worn and Case Size trends");
+        ImGui::BulletText("Year    : +/- or 'This Year' to change the trend year");
+        ImGui::BulletText("Click a bar/point to select that watch in the collection");
         ImGui::BulletText("Esc     : Close window");
         ImGui::Spacing();
 
@@ -2420,11 +2435,18 @@ struct TrendWatchRow {
     int months[12] = {};
 };
 
-static void DrawCollectionTrendsWindow(AppState& app) {
-    if (!app.showCollectionTrends) return;
-    std::time_t now = std::time(nullptr);
-    std::tm* nowTm = std::localtime(&now);
-    int year = nowTm->tm_year + 1900;
+static std::string CaseSizeBucket(const std::string& caseSize) {
+    double mm = 0.0;
+    if (!ParseCaseSizeMm(caseSize, mm)) return "Unspecified";
+    if (mm < 36.0) return "<36mm";
+    if (mm < 38.0) return "36-37mm";
+    if (mm < 40.0) return "38-39mm";
+    if (mm < 42.0) return "40-41mm";
+    if (mm < 44.0) return "42-43mm";
+    return "44mm+";
+}
+
+static void DrawTrendsMostWorn(AppState& app, int year) {
     std::string prefix = std::to_string(year) + "-";
     std::vector<TrendWatchRow> rows(app.watches.size());
     for (size_t i = 0; i < app.watches.size(); ++i) rows[i].watchIndex = (int)i;
@@ -2433,6 +2455,7 @@ static void DrawCollectionTrendsWindow(AppState& app) {
     for (const auto& e : app.journal) {
         if (!IsValidDateKey(e.date) || e.date.compare(0, 5, prefix) != 0) continue;
         int month = std::atoi(e.date.substr(5, 2).c_str());
+        if (month < 1 || month > 12) continue;
         std::vector<std::string> seen;
         for (const auto& wid : e.watchIds) {
             if (std::find(seen.begin(), seen.end(), wid) != seen.end()) continue;
@@ -2467,6 +2490,333 @@ static void DrawCollectionTrendsWindow(AppState& app) {
     ImU32 borderU32 = ImGui::ColorConvertFloat4ToU32(AlphaColor(t.border, 0.7f));
     ImU32 textU32 = ImGui::ColorConvertFloat4ToU32(t.text);
 
+    ImGui::TextDisabled("(%d wear-days logged, %d worn, %d unworn)",
+                        totalDays, (int)order.size(), (int)app.watches.size() - (int)order.size());
+    ImGui::Separator();
+
+    ImGui::BeginChild("##trendsbars", ImVec2(-330, 0), true);
+    ImGui::TextUnformatted("Most Worn Watches");
+    ImGui::Separator();
+    if (order.empty()) {
+        ImGui::TextDisabled("No wear days logged for %d yet.", year);
+        ImGui::TextDisabled("Open the Journal to mark which watches you wore.");
+    } else {
+        float labelW = 210.0f, countW = 88.0f;
+        for (int i : order) {
+            const TrendWatchRow& r = rows[i];
+            std::string label = WatchLabel(app.watches[i]);
+            ImVec2 pos = ImGui::GetCursorScreenPos();
+            float w = ImGui::GetContentRegionAvail().x;
+            float barArea = std::max(40.0f, w - labelW - countW);
+            float barW = barArea * (float)r.days / (float)maxDays;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->PushClipRect(ImVec2(pos.x, pos.y), ImVec2(pos.x + labelW - 4, pos.y + 24), true);
+            dl->AddText(ImVec2(pos.x, pos.y + 3), textU32, label.c_str());
+            dl->PopClipRect();
+            dl->AddRectFilled(ImVec2(pos.x + labelW, pos.y + 2),
+                              ImVec2(pos.x + labelW + barW, pos.y + 20), accentU32);
+            dl->AddRect(ImVec2(pos.x + labelW, pos.y + 2),
+                        ImVec2(pos.x + labelW + barArea, pos.y + 20), borderU32);
+            char countBuf[64];
+            snprintf(countBuf, sizeof(countBuf), "%d  (%d%%)", r.days, (int)(100.0 * r.days / (totalDays > 0 ? totalDays : 1)));
+            dl->AddText(ImVec2(pos.x + labelW + barArea + 6, pos.y + 3), textU32, countBuf);
+            ImGui::PushID(i);
+            ImGui::InvisibleButton("##trendbar", ImVec2(w, 24.0f));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s: %d day(s) worn in %d", label.c_str(), r.days, year);
+            if (ImGui::IsItemClicked()) {
+                app.selectedIndex = i;
+                SetStatus(app, "Selected " + label);
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("##trendsmonthly", ImVec2(0, 0), true);
+    ImGui::TextUnformatted("Wear Days by Month");
+    ImGui::Separator();
+    {
+        float w = ImGui::GetContentRegionAvail().x;
+        float chartH = 150.0f;
+        ImVec2 pos = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(w, chartH));
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + chartH), frameU32);
+        float slot = (w - 16.0f) / 12.0f;
+        float barW = slot * 0.62f;
+        for (int m = 0; m < 12; ++m) {
+            float h = (chartH - 28.0f) * (float)monthlyTotals[m] / (float)maxMonth;
+            ImVec2 a(pos.x + 8 + m * slot + (slot - barW) * 0.5f, pos.y + chartH - 20.0f - h);
+            ImVec2 b(a.x + barW, pos.y + chartH - 20.0f);
+            if (h > 0.0f) dl->AddRectFilled(a, b, accentU32);
+            dl->AddText(ImVec2(a.x, pos.y + chartH - 16.0f), textU32, mLabels[m]);
+            ImGui::PushID(m);
+            ImGui::SetCursorScreenPos(ImVec2(pos.x + 8 + m * slot, pos.y));
+            ImGui::InvisibleButton("##trendmonth", ImVec2(slot, chartH));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s %d: %d wear-day(s)", mLabels[m], year, monthlyTotals[m]);
+            ImGui::PopID();
+        }
+        ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + chartH + 8.0f));
+    }
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Monthly Breakdown (Top 8)");
+    ImGui::Separator();
+    if (!order.empty()) {
+        int maxCell = 1;
+        int n = std::min(8, (int)order.size());
+        for (int k = 0; k < n; ++k)
+            for (int m = 0; m < 12; ++m) maxCell = std::max(maxCell, rows[order[k]].months[m]);
+        float w = ImGui::GetContentRegionAvail().x;
+        float labelW = 130.0f;
+        float cellW = std::max(12.0f, (w - labelW) / 12.0f);
+        float cellH = 22.0f;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 hdr = ImGui::GetCursorScreenPos();
+        for (int m = 0; m < 12; ++m)
+            dl->AddText(ImVec2(hdr.x + labelW + m * cellW + 4, hdr.y + 2), textU32, mLabels[m]);
+        ImGui::Dummy(ImVec2(w, 18.0f + (float)n * (cellH + 2.0f)));
+        for (int k = 0; k < n; ++k) {
+            const TrendWatchRow& r = rows[order[k]];
+            std::string label = WatchLabel(app.watches[order[k]]);
+            ImVec2 rowPos(hdr.x, hdr.y + 18.0f + k * (cellH + 2.0f));
+            dl->PushClipRect(ImVec2(rowPos.x, rowPos.y), ImVec2(rowPos.x + labelW - 4, rowPos.y + cellH), true);
+            dl->AddText(ImVec2(rowPos.x, rowPos.y + 3), textU32, label.c_str());
+            dl->PopClipRect();
+            for (int m = 0; m < 12; ++m) {
+                float intensity = (float)r.months[m] / (float)maxCell;
+                ImVec4 col = MixColor(t.frame, t.accent, 0.12f + 0.88f * intensity);
+                ImVec2 a(rowPos.x + labelW + m * cellW + 1, rowPos.y + 1);
+                ImVec2 b(rowPos.x + labelW + (m + 1) * cellW - 1, rowPos.y + cellH - 1);
+                dl->AddRectFilled(a, b, ImGui::ColorConvertFloat4ToU32(col));
+                dl->AddRect(a, b, borderU32);
+                if (r.months[m] > 0) {
+                    char num[16];
+                    snprintf(num, sizeof(num), "%d", r.months[m]);
+                    dl->AddText(ImVec2(a.x + 4, rowPos.y + 3), textU32, num);
+                }
+                ImGui::PushID(k * 12 + m);
+                ImGui::SetCursorScreenPos(ImVec2(a.x - 1, rowPos.y));
+                ImGui::InvisibleButton("##trendcell", ImVec2(cellW, cellH));
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s - %s %d: %d day(s)", label.c_str(), mLabels[m], year, r.months[m]);
+                ImGui::PopID();
+            }
+        }
+    }
+    ImGui::EndChild();
+}
+
+static void DrawTrendsCaseSize(AppState& app, int year) {
+    struct Bucket { std::string name; int count = 0; int wornDays = 0; std::vector<int> watchIndices; };
+    std::vector<Bucket> buckets;
+    auto getBucket = [&](const std::string& name) -> Bucket& {
+        for (auto& b : buckets) if (b.name == name) return b;
+        buckets.push_back({name, 0, 0, {}});
+        return buckets.back();
+    };
+    // fixed order
+    const char* orderNames[] = { "<36mm", "36-37mm", "38-39mm", "40-41mm", "42-43mm", "44mm+", "Unspecified" };
+    for (const char* n : orderNames) getBucket(n);
+
+    // count watches per bucket
+    for (int i = 0; i < (int)app.watches.size(); ++i) {
+        std::string b = CaseSizeBucket(app.watches[i].caseSize);
+        Bucket& bk = getBucket(b);
+        bk.count++;
+        bk.watchIndices.push_back(i);
+    }
+
+    // wear days per bucket for selected year
+    std::string prefix = std::to_string(year) + "-";
+    for (const auto& e : app.journal) {
+        if (!IsValidDateKey(e.date) || e.date.compare(0, 5, prefix) != 0) continue;
+        std::vector<std::string> seen;
+        for (const auto& wid : e.watchIds) {
+            if (std::find(seen.begin(), seen.end(), wid) != seen.end()) continue;
+            seen.push_back(wid);
+            for (size_t i = 0; i < app.watches.size(); ++i) {
+                if (app.watches[i].id == wid) {
+                    std::string b = CaseSizeBucket(app.watches[i].caseSize);
+                    getBucket(b).wornDays++;
+                    break;
+                }
+            }
+        }
+    }
+
+    // reorder buckets to fixed order and drop empty unspecified at end if empty
+    std::vector<Bucket> ordered;
+    for (const char* n : orderNames) {
+        for (auto& b : buckets) if (b.name == n) { ordered.push_back(b); break; }
+    }
+    if (!ordered.empty() && ordered.back().name == "Unspecified" && ordered.back().count == 0 && ordered.back().wornDays == 0)
+        ordered.pop_back();
+
+    int maxCount = 1, maxWorn = 1, total = 0, totalWorn = 0;
+    for (auto& b : ordered) { maxCount = std::max(maxCount, b.count); maxWorn = std::max(maxWorn, b.wornDays); total += b.count; totalWorn += b.wornDays; }
+
+    const ThemeDef& t = kThemes[app.activeTheme];
+    ImU32 accentU32 = ImGui::ColorConvertFloat4ToU32(t.accent);
+    ImU32 accent2U32 = ImGui::ColorConvertFloat4ToU32(MixColor(t.accent, t.text, 0.35f));
+    ImU32 frameU32 = ImGui::ColorConvertFloat4ToU32(t.frame);
+    ImU32 borderU32 = ImGui::ColorConvertFloat4ToU32(AlphaColor(t.border, 0.7f));
+    ImU32 textU32 = ImGui::ColorConvertFloat4ToU32(t.text);
+    ImU32 textDimU32 = ImGui::ColorConvertFloat4ToU32(MixColor(t.text, t.bg, 0.45f));
+
+    ImGui::TextDisabled("Collection size distribution + wear preference by case size (%d)", year);
+    ImGui::Separator();
+
+    ImGui::BeginChild("##casesizeleft", ImVec2(-330, 0), true);
+    ImGui::TextUnformatted("Case Size in Collection");
+    ImGui::Separator();
+    if (total == 0) {
+        ImGui::TextDisabled("No watches in collection.");
+    } else {
+        float labelW = 90.0f, countW = 80.0f;
+        for (size_t bi = 0; bi < ordered.size(); ++bi) {
+            auto& b = ordered[bi];
+            ImVec2 pos = ImGui::GetCursorScreenPos();
+            float w = ImGui::GetContentRegionAvail().x;
+            float barArea = std::max(40.0f, w - labelW - countW);
+            float barW = barArea * (float)b.count / (float)maxCount;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddText(ImVec2(pos.x, pos.y + 3), textU32, b.name.c_str());
+            dl->AddRectFilled(ImVec2(pos.x + labelW, pos.y + 2), ImVec2(pos.x + labelW + barW, pos.y + 20), accentU32);
+            dl->AddRect(ImVec2(pos.x + labelW, pos.y + 2), ImVec2(pos.x + labelW + barArea, pos.y + 20), borderU32);
+            char buf[64]; snprintf(buf, sizeof(buf), "%d  (%d%%)", b.count, (int)(100.0 * b.count / total));
+            dl->AddText(ImVec2(pos.x + labelW + barArea + 6, pos.y + 3), textU32, buf);
+            ImGui::PushID((int)bi);
+            ImGui::InvisibleButton("##csbar", ImVec2(w, 24.0f));
+            if (ImGui::IsItemHovered()) {
+                ImGui::BeginTooltip();
+                ImGui::Text("%s: %d watch(es)", b.name.c_str(), b.count);
+                for (int wi : b.watchIndices) ImGui::BulletText("%s", WatchLabel(app.watches[wi]).c_str());
+                ImGui::EndTooltip();
+            }
+            if (ImGui::IsItemClicked() && !b.watchIndices.empty()) {
+                app.selectedIndex = b.watchIndices[0];
+                SetStatus(app, "Selected " + WatchLabel(app.watches[app.selectedIndex]));
+            }
+            ImGui::PopID();
+        }
+    }
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Wear Days by Case Size");
+    ImGui::Separator();
+    if (totalWorn == 0) {
+        ImGui::TextDisabled("No wear data for %d.", year);
+    } else {
+        float labelW = 90.0f, countW = 80.0f;
+        for (size_t bi = 0; bi < ordered.size(); ++bi) {
+            auto& b = ordered[bi];
+            ImVec2 pos = ImGui::GetCursorScreenPos();
+            float w = ImGui::GetContentRegionAvail().x;
+            float barArea = std::max(40.0f, w - labelW - countW);
+            float barW = barArea * (float)b.wornDays / (float)maxWorn;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddText(ImVec2(pos.x, pos.y + 3), textU32, b.name.c_str());
+            dl->AddRectFilled(ImVec2(pos.x + labelW, pos.y + 2), ImVec2(pos.x + labelW + barW, pos.y + 20), accent2U32);
+            dl->AddRect(ImVec2(pos.x + labelW, pos.y + 2), ImVec2(pos.x + labelW + barArea, pos.y + 20), borderU32);
+            char buf[64]; snprintf(buf, sizeof(buf), "%d  (%d%%)", b.wornDays, (int)(100.0 * b.wornDays / totalWorn));
+            dl->AddText(ImVec2(pos.x + labelW + barArea + 6, pos.y + 3), textU32, buf);
+            ImGui::PushID((int)bi + 100);
+            ImGui::InvisibleButton("##cswbar", ImVec2(w, 24.0f));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %d wear-day(s) in %d", b.name.c_str(), b.wornDays, year);
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+    ImGui::BeginChild("##casesizeright", ImVec2(0, 0), true);
+    ImGui::TextUnformatted("Size vs. Wear (Collection)");
+    ImGui::Separator();
+    // Simple scatter-like chart: x = case size, y = wear days (this year), one point per watch with known size
+    struct Pt { float mm; float days; int idx; };
+    std::vector<Pt> pts;
+    for (int i = 0; i < (int)app.watches.size(); ++i) {
+        double mm = 0.0;
+        if (!ParseCaseSizeMm(app.watches[i].caseSize, mm)) continue;
+        int days = 0;
+        for (const auto& e : app.journal) {
+            if (!IsValidDateKey(e.date) || e.date.compare(0, 5, prefix) != 0) continue;
+            if (std::find(e.watchIds.begin(), e.watchIds.end(), app.watches[i].id) != e.watchIds.end()) days++;
+        }
+        pts.push_back({(float)mm, (float)days, i});
+    }
+    if (pts.empty()) {
+        ImGui::TextDisabled("No watches with a numeric case size.");
+        ImGui::TextDisabled("Set Case Size (e.g. 40mm) to see this chart.");
+    } else {
+        float minMm = pts[0].mm, maxMm = pts[0].mm, maxDaysF = 1.0f;
+        for (auto& p : pts) { minMm = std::min(minMm, p.mm); maxMm = std::max(maxMm, p.mm); maxDaysF = std::max(maxDaysF, p.days); }
+        if (maxMm - minMm < 1.0f) { minMm -= 1.0f; maxMm += 1.0f; }
+        minMm = std::floor(minMm - 1.0f); maxMm = std::ceil(maxMm + 1.0f);
+        maxDaysF = std::ceil(maxDaysF + 1.0f);
+
+        float w = ImGui::GetContentRegionAvail().x;
+        float h = 220.0f;
+        ImVec2 pos = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(w, h + 30.0f));
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 p0(pos.x + 38, pos.y + 10);
+        ImVec2 p1(pos.x + w - 10, pos.y + h - 20);
+        dl->AddRectFilled(p0, p1, frameU32);
+        dl->AddRect(p0, p1, borderU32);
+        // y grid
+        for (int g = 0; g <= 4; ++g) {
+            float tval = (maxDaysF * g / 4.0f);
+            float y = p1.y - (p1.y - p0.y) * (tval / maxDaysF);
+            dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), borderU32);
+            char lab[32]; snprintf(lab, sizeof(lab), "%d", (int)std::round(tval));
+            dl->AddText(ImVec2(pos.x + 4, y - 6), textDimU32, lab);
+        }
+        // x labels
+        for (int g = 0; g <= 4; ++g) {
+            float mm = minMm + (maxMm - minMm) * g / 4.0f;
+            float x = p0.x + (p1.x - p0.x) * ((mm - minMm) / (maxMm - minMm));
+            dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), borderU32);
+            char lab[32]; snprintf(lab, sizeof(lab), "%.0f", mm);
+            dl->AddText(ImVec2(x - 8, p1.y + 4), textDimU32, lab);
+        }
+        dl->AddText(ImVec2((p0.x + p1.x) * 0.5f - 30, p1.y + 16), textDimU32, "Case size (mm)");
+        // points
+        for (size_t pi = 0; pi < pts.size(); ++pi) {
+            auto& p = pts[pi];
+            float x = p0.x + (p1.x - p0.x) * ((p.mm - minMm) / (maxMm - minMm));
+            float y = p1.y - (p1.y - p0.y) * (p.days / maxDaysF);
+            dl->AddCircleFilled(ImVec2(x, y), 5.0f, accentU32);
+            dl->AddCircle(ImVec2(x, y), 5.0f, borderU32);
+            ImGui::SetCursorScreenPos(ImVec2(x - 6, y - 6));
+            ImGui::PushID((int)pi + 1000);
+            ImGui::InvisibleButton("##pt", ImVec2(12, 12));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s\n%.1fmm, %d wear-day(s) in %d", WatchLabel(app.watches[p.idx]).c_str(), p.mm, (int)p.days, year);
+            if (ImGui::IsItemClicked()) {
+                app.selectedIndex = p.idx;
+                SetStatus(app, "Selected " + WatchLabel(app.watches[p.idx]));
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+}
+
+static void DrawCollectionTrendsWindow(AppState& app) {
+    if (!app.showCollectionTrends) return;
+    std::time_t now = std::time(nullptr);
+    std::tm* nowTm = std::localtime(&now);
+    int currentYear = nowTm->tm_year + 1900;
+    if (app.trendYear == 0) app.trendYear = currentYear;
+    if (app.trendYear < 2000) app.trendYear = 2000;
+    if (app.trendYear > currentYear + 1) app.trendYear = currentYear + 1;
+
+    const ThemeDef& t = kThemes[app.activeTheme];
+    (void)t;
+
     ImGui::SetNextWindowSize(ImVec2(1020, 700), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Collection Trends");
     if (ImGui::Begin("Collection Trends", &app.showCollectionTrends)) {
@@ -2474,125 +2824,26 @@ static void DrawCollectionTrendsWindow(AppState& app) {
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showCollectionTrends = false;
         }
-        ImGui::Text("Wear trends for %d", year);
+
+        ImGui::TextUnformatted("Collection Trends");
         ImGui::SameLine();
-        ImGui::TextDisabled("(%d wear-days logged, %d worn, %d unworn)",
-                            totalDays, (int)order.size(), (int)app.watches.size() - (int)order.size());
+        ImGui::SetNextItemWidth(160);
+        const char* views[] = { "Most Worn", "Case Size" };
+        ImGui::Combo("##trendview", &app.trendView, views, IM_ARRAYSIZE(views));
+        ImGui::SameLine();
+        if (ImGui::Button("-##yr")) app.trendYear--;
+        ImGui::SameLine();
+        ImGui::Text("%d", app.trendYear);
+        ImGui::SameLine();
+        if (ImGui::Button("+##yr")) app.trendYear++;
+        ImGui::SameLine();
+        if (ImGui::Button("This Year")) app.trendYear = currentYear;
+        ImGui::SameLine();
+        ImGui::TextDisabled("(based on Journal wear logs; 'Style' can be added later)");
         ImGui::Separator();
 
-        ImGui::BeginChild("##trendsbars", ImVec2(-330, 0), true);
-        ImGui::TextUnformatted("Most Worn Watches");
-        ImGui::Separator();
-        if (order.empty()) {
-            ImGui::TextDisabled("No wear days logged for %d yet.", year);
-            ImGui::TextDisabled("Open the Journal to mark which watches you wore.");
-        } else {
-            float labelW = 210.0f, countW = 88.0f;
-            for (int i : order) {
-                const TrendWatchRow& r = rows[i];
-                std::string label = WatchLabel(app.watches[i]);
-                ImVec2 pos = ImGui::GetCursorScreenPos();
-                float w = ImGui::GetContentRegionAvail().x;
-                float barArea = std::max(40.0f, w - labelW - countW);
-                float barW = barArea * (float)r.days / (float)maxDays;
-                ImDrawList* dl = ImGui::GetWindowDrawList();
-                dl->PushClipRect(ImVec2(pos.x, pos.y), ImVec2(pos.x + labelW - 4, pos.y + 24), true);
-                dl->AddText(ImVec2(pos.x, pos.y + 3), textU32, label.c_str());
-                dl->PopClipRect();
-                dl->AddRectFilled(ImVec2(pos.x + labelW, pos.y + 2),
-                                  ImVec2(pos.x + labelW + barW, pos.y + 20), accentU32);
-                dl->AddRect(ImVec2(pos.x + labelW, pos.y + 2),
-                            ImVec2(pos.x + labelW + barArea, pos.y + 20), borderU32);
-                char countBuf[64];
-                snprintf(countBuf, sizeof(countBuf), "%d  (%d%%)", r.days, (int)(100.0 * r.days / totalDays));
-                dl->AddText(ImVec2(pos.x + labelW + barArea + 6, pos.y + 3), textU32, countBuf);
-                ImGui::PushID(i);
-                ImGui::InvisibleButton("##trendbar", ImVec2(w, 24.0f));
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s: %d day(s) worn in %d", label.c_str(), r.days, year);
-                if (ImGui::IsItemClicked()) {
-                    app.selectedIndex = i;
-                    SetStatus(app, "Selected " + label);
-                }
-                ImGui::PopID();
-            }
-        }
-        ImGui::EndChild();
-        ImGui::SameLine();
-        ImGui::BeginChild("##trendsmonthly", ImVec2(0, 0), true);
-        ImGui::TextUnformatted("Wear Days by Month");
-        ImGui::Separator();
-        {
-            float w = ImGui::GetContentRegionAvail().x;
-            float chartH = 150.0f;
-            ImVec2 pos = ImGui::GetCursorScreenPos();
-            ImGui::Dummy(ImVec2(w, chartH));
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + chartH), frameU32);
-            float slot = (w - 16.0f) / 12.0f;
-            float barW = slot * 0.62f;
-            for (int m = 0; m < 12; ++m) {
-                float h = (chartH - 28.0f) * (float)monthlyTotals[m] / (float)maxMonth;
-                ImVec2 a(pos.x + 8 + m * slot + (slot - barW) * 0.5f, pos.y + chartH - 20.0f - h);
-                ImVec2 b(a.x + barW, pos.y + chartH - 20.0f);
-                if (h > 0.0f) dl->AddRectFilled(a, b, accentU32);
-                dl->AddText(ImVec2(a.x, pos.y + chartH - 16.0f), textU32, mLabels[m]);
-                ImGui::PushID(m);
-                ImGui::SetCursorScreenPos(ImVec2(pos.x + 8 + m * slot, pos.y));
-                ImGui::InvisibleButton("##trendmonth", ImVec2(slot, chartH));
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s %d: %d wear-day(s)", mLabels[m], year, monthlyTotals[m]);
-                ImGui::PopID();
-            }
-            ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + chartH + 8.0f));
-        }
-        ImGui::Spacing();
-        ImGui::TextUnformatted("Monthly Breakdown (Top 8)");
-        ImGui::Separator();
-        if (!order.empty()) {
-            int maxCell = 1;
-            int n = std::min(8, (int)order.size());
-            for (int k = 0; k < n; ++k)
-                for (int m = 0; m < 12; ++m) maxCell = std::max(maxCell, rows[order[k]].months[m]);
-            float w = ImGui::GetContentRegionAvail().x;
-            float labelW = 130.0f;
-            float cellW = std::max(12.0f, (w - labelW) / 12.0f);
-            float cellH = 22.0f;
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            ImVec2 hdr = ImGui::GetCursorScreenPos();
-            for (int m = 0; m < 12; ++m)
-                dl->AddText(ImVec2(hdr.x + labelW + m * cellW + 4, hdr.y + 2), textU32, mLabels[m]);
-            ImGui::Dummy(ImVec2(w, 18.0f + (float)n * (cellH + 2.0f)));
-            for (int k = 0; k < n; ++k) {
-                const TrendWatchRow& r = rows[order[k]];
-                int wi = order[k];
-                std::string label = WatchLabel(app.watches[wi]);
-                ImVec2 rowPos(hdr.x, hdr.y + 18.0f + k * (cellH + 2.0f));
-                dl->PushClipRect(ImVec2(rowPos.x, rowPos.y), ImVec2(rowPos.x + labelW - 4, rowPos.y + cellH), true);
-                dl->AddText(ImVec2(rowPos.x, rowPos.y + 3), textU32, label.c_str());
-                dl->PopClipRect();
-                for (int m = 0; m < 12; ++m) {
-                    float intensity = (float)r.months[m] / (float)maxCell;
-                    ImVec4 col = MixColor(t.frame, t.accent, 0.12f + 0.88f * intensity);
-                    ImVec2 a(rowPos.x + labelW + m * cellW + 1, rowPos.y + 1);
-                    ImVec2 b(rowPos.x + labelW + (m + 1) * cellW - 1, rowPos.y + cellH - 1);
-                    dl->AddRectFilled(a, b, ImGui::ColorConvertFloat4ToU32(col));
-                    dl->AddRect(a, b, borderU32);
-                    if (r.months[m] > 0) {
-                        char num[16];
-                        snprintf(num, sizeof(num), "%d", r.months[m]);
-                        dl->AddText(ImVec2(a.x + 4, rowPos.y + 3), textU32, num);
-                    }
-                    ImGui::PushID(k * 12 + m);
-                    ImGui::SetCursorScreenPos(ImVec2(a.x - 1, rowPos.y));
-                    ImGui::InvisibleButton("##trendcell", ImVec2(cellW, cellH));
-                    if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("%s - %s %d: %d day(s)", label.c_str(), mLabels[m], year, r.months[m]);
-                    ImGui::PopID();
-                }
-            }
-        }
-        ImGui::EndChild();
+        if (app.trendView == 0) DrawTrendsMostWorn(app, app.trendYear);
+        else DrawTrendsCaseSize(app, app.trendYear);
     }
     ImGui::End();
 }
