@@ -233,6 +233,11 @@ static void RequestFocus(AppState& app, const char* windowId) {
     app.focusWindow = windowId;
 }
 
+static void SetFocusedPanel(AppState& app, const char* name) {
+    if (!app.showCommandPalette && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+        app.focusedPanel = name;
+}
+
 static void ApplyPendingFocus(AppState& app, const char* windowId) {
     if (app.showCommandPalette) return;
     if (app.focusWindow == windowId) {
@@ -254,6 +259,7 @@ static void SaveCollection(AppState& app) {
         f << "model=" << EscapeField(w.model) << "\n";
         f << "reference=" << EscapeField(w.reference) << "\n";
         f << "movement=" << EscapeField(w.movement) << "\n";
+        f << "caliber=" << EscapeField(w.caliber) << "\n";
         f << "battery=" << EscapeField(w.battery) << "\n";
         f << "caseSize=" << EscapeField(w.caseSize) << "\n";
         f << "caseHeight=" << EscapeField(w.caseHeight) << "\n";
@@ -292,6 +298,15 @@ static void SaveCollection(AppState& app) {
         f << "amplitude=" << r.amplitude << "\n";
         f << "ENDREADING\n";
     }
+    for (auto& p : app.priceEntries) {
+        f << "PRICE\n";
+        f << "id=" << EscapeField(p.id) << "\n";
+        f << "watch=" << EscapeField(p.watchId) << "\n";
+        f << "date=" << EscapeField(p.date) << "\n";
+        f << "price=" << p.price << "\n";
+        f << "source=" << EscapeField(p.source) << "\n";
+        f << "ENDPRICE\n";
+    }
     f << "UISTATE\n";
     f << "collection=" << (app.showCollection ? 1 : 0) << "\n";
     f << "journal=" << (app.showJournal ? 1 : 0) << "\n";
@@ -299,6 +314,7 @@ static void SaveCollection(AppState& app) {
     f << "movementHealth=" << (app.showMovementHealth ? 1 : 0) << "\n";
     f << "watchDatabase=" << (app.showWatchDatabase ? 1 : 0) << "\n";
     f << "collectionTrends=" << (app.showCollectionTrends ? 1 : 0) << "\n";
+    f << "marketTrends=" << (app.showMarketTrends ? 1 : 0) << "\n";
     f << "theme=" << app.activeTheme << "\n";
     f << "ENDUISTATE\n";
 }
@@ -308,20 +324,23 @@ static void LoadCollection(AppState& app) {
     app.watches.clear();
     app.journal.clear();
     app.readings.clear();
+    app.priceEntries.clear();
     std::ifstream f(app.dbPath, std::ios::binary);
     if (!f) return;
     std::string line;
     Watch cur;
     JournalEntry je;
     MovementReading mr;
+    PriceEntry pe;
     bool inWatch = false;
     bool inJournal = false;
     bool inReading = false;
+    bool inPrice = false;
     bool inUiState = false;
     std::string imageDataB64;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line == "WATCH") { cur = Watch(); inWatch = true; inJournal = false; inReading = false; imageDataB64.clear(); continue; }
+        if (line == "WATCH") { cur = Watch(); inWatch = true; inJournal = false; inReading = false; inPrice = false; imageDataB64.clear(); continue; }
         if (line == "ENDWATCH") {
             if (inWatch) {
                 if (!imageDataB64.empty()) {
@@ -346,18 +365,24 @@ static void LoadCollection(AppState& app) {
             inWatch = false;
             continue;
         }
-        if (line == "UISTATE") { inUiState = true; inWatch = false; inJournal = false; inReading = false; continue; }
+        if (line == "UISTATE") { inUiState = true; inWatch = false; inJournal = false; inReading = false; inPrice = false; continue; }
         if (line == "ENDUISTATE") { inUiState = false; continue; }
-        if (line == "JOURNAL") { je = JournalEntry(); inJournal = true; inWatch = false; inReading = false; continue; }
+        if (line == "JOURNAL") { je = JournalEntry(); inJournal = true; inWatch = false; inReading = false; inPrice = false; continue; }
         if (line == "ENDJOURNAL") {
             if (inJournal && !je.date.empty()) app.journal.push_back(je);
             inJournal = false;
             continue;
         }
-        if (line == "READING") { mr = MovementReading(); inReading = true; inWatch = false; inJournal = false; continue; }
+        if (line == "READING") { mr = MovementReading(); inReading = true; inWatch = false; inJournal = false; inPrice = false; continue; }
         if (line == "ENDREADING") {
             if (inReading && !mr.watchId.empty() && !mr.date.empty()) app.readings.push_back(mr);
             inReading = false;
+            continue;
+        }
+        if (line == "PRICE") { pe = PriceEntry(); inPrice = true; inWatch = false; inJournal = false; inReading = false; continue; }
+        if (line == "ENDPRICE") {
+            if (inPrice && !pe.watchId.empty() && !pe.date.empty()) app.priceEntries.push_back(pe);
+            inPrice = false;
             continue;
         }
         auto eq = line.find('=');
@@ -373,6 +398,7 @@ static void LoadCollection(AppState& app) {
                 cur.movement = NormalizeMovementType(val);
                 if (cur.movement.empty()) cur.movement = val;
             }
+            else if (key == "caliber") cur.caliber = val;
             else if (key == "battery") cur.battery = val;
             else if (key == "caseSize") cur.caseSize = val;
             else if (key == "caseHeight") cur.caseHeight = val;
@@ -396,6 +422,12 @@ static void LoadCollection(AppState& app) {
             else if (key == "accuracy") mr.accuracy = std::strtod(val.c_str(), nullptr);
             else if (key == "beatError") mr.beatError = std::strtod(val.c_str(), nullptr);
             else if (key == "amplitude") mr.amplitude = std::strtod(val.c_str(), nullptr);
+        } else if (inPrice) {
+            if (key == "id") pe.id = val;
+            else if (key == "watch") pe.watchId = val;
+            else if (key == "date") pe.date = val;
+            else if (key == "price") pe.price = std::strtod(val.c_str(), nullptr);
+            else if (key == "source") pe.source = val;
         } else if (inUiState) {
             bool on = (val == "1");
             if (key == "collection") app.showCollection = on;
@@ -404,6 +436,7 @@ static void LoadCollection(AppState& app) {
             else if (key == "movementHealth") app.showMovementHealth = on;
             else if (key == "watchDatabase") app.showWatchDatabase = on;
             else if (key == "collectionTrends") app.showCollectionTrends = on;
+            else if (key == "marketTrends") app.showMarketTrends = on;
             else if (key == "theme") {
                 int v = std::atoi(val.c_str());
                 if (v >= 0 && v < kThemeCount) app.activeTheme = v;
@@ -530,6 +563,7 @@ static void ClearForm(AppState& app) {
     memset(app.fModel, 0, sizeof(app.fModel));
     memset(app.fReference, 0, sizeof(app.fReference));
     memset(app.fMovementType, 0, sizeof(app.fMovementType));
+    memset(app.fCaliber, 0, sizeof(app.fCaliber));
     memset(app.fBattery, 0, sizeof(app.fBattery));
     memset(app.fCaseSize, 0, sizeof(app.fCaseSize));
     memset(app.fCaseHeight, 0, sizeof(app.fCaseHeight));
@@ -568,6 +602,7 @@ static void OpenEditWatch(AppState& app, int idx) {
     snprintf(app.fReference, sizeof(app.fReference), "%s", w.reference.c_str());
     if (IsValidMovementType(w.movement))
         snprintf(app.fMovementType, sizeof(app.fMovementType), "%s", w.movement.c_str());
+    snprintf(app.fCaliber, sizeof(app.fCaliber), "%s", w.caliber.c_str());
     snprintf(app.fBattery, sizeof(app.fBattery), "%s", w.battery.c_str());
     snprintf(app.fCaseSize, sizeof(app.fCaseSize), "%s", w.caseSize.c_str());
     snprintf(app.fCaseHeight, sizeof(app.fCaseHeight), "%s", w.caseHeight.c_str());
@@ -619,6 +654,7 @@ static void SaveWatchForm(AppState& app) {
     w.reference = Trim(app.fReference);
     std::string movementType = Trim(app.fMovementType);
     if (IsValidMovementType(movementType)) w.movement = movementType;
+    w.caliber = Trim(app.fCaliber);
     w.caseSize = Trim(app.fCaseSize);
     w.caseHeight = Trim(app.fCaseHeight);
     w.lugToLug = Trim(app.fLugToLug);
@@ -674,8 +710,12 @@ static void DeleteWatch(AppState& app, int idx) {
     if (app.selectedIndex >= (int)app.watches.size()) app.selectedIndex = (int)app.watches.size() - 1;
     app.readings.erase(std::remove_if(app.readings.begin(), app.readings.end(),
         [&](const MovementReading& r) { return r.watchId == deletedId; }), app.readings.end());
+    app.priceEntries.erase(std::remove_if(app.priceEntries.begin(), app.priceEntries.end(),
+        [&](const PriceEntry& p) { return p.watchId == deletedId; }), app.priceEntries.end());
     if (app.movementWatchId == deletedId) app.movementWatchId.clear();
     if (app.movementFormWatchId == deletedId) app.movementFormWatchId.clear();
+    if (app.marketWatchId == deletedId) app.marketWatchId.clear();
+    if (app.marketFormWatchId == deletedId) app.marketFormWatchId.clear();
     SaveCollection(app);
     SetStatus(app, "Watch deleted.");
 }
@@ -756,6 +796,19 @@ static std::string WatchLabel(const Watch& w) {
     return label;
 }
 
+static std::vector<int> SortedWatchIndicesByLabel(const AppState& app) {
+    std::vector<int> out(app.watches.size());
+    for (int i = 0; i < (int)out.size(); ++i) out[i] = i;
+    std::sort(out.begin(), out.end(), [&](int a, int b) {
+        std::string la = ToLower(WatchLabel(app.watches[a]));
+        std::string lb = ToLower(WatchLabel(app.watches[b]));
+        if (la != lb) return la < lb;
+        if (app.watches[a].brand != app.watches[b].brand) return app.watches[a].brand < app.watches[b].brand;
+        return a < b;
+    });
+    return out;
+}
+
 static bool IsValidDateKey(const std::string& s) {
     if (s.size() != 10 || s[4] != '-' || s[7] != '-') return false;
     for (int i = 0; i < 10; ++i) {
@@ -793,6 +846,20 @@ static bool ParseDouble(const char* text, double& out) {
     if (!std::isfinite(v)) return false;
     out = v;
     return true;
+}
+
+static bool ParseCaseSizeMm(const std::string& s, double& outMm) {
+    std::string t = Trim(s);
+    if (t.empty()) return false;
+    // accept "40", "40mm", "40 mm"
+    std::string num;
+    for (size_t i = 0; i < t.size(); ++i) {
+        char c = t[i];
+        if ((c >= '0' && c <= '9') || c == '.' || (c == '-' && num.empty())) num += c;
+        else if (!num.empty()) break;
+    }
+    if (num.empty()) return false;
+    return ParseDouble(num.c_str(), outMm);
 }
 
 static bool IsMovementHealthWatch(const Watch& w) {
@@ -971,6 +1038,159 @@ static void ShiftMovementReading(AppState& app, int delta) {
     app.movementSelectedReadingId = app.readings[order[pos]].id;
 }
 
+static std::vector<int> SortedPriceIndices(const AppState& app, const std::string& watchId) {
+    std::vector<int> out;
+    for (int i = 0; i < (int)app.priceEntries.size(); ++i)
+        if (app.priceEntries[i].watchId == watchId) out.push_back(i);
+    std::sort(out.begin(), out.end(), [&](int a, int b) {
+        const PriceEntry& x = app.priceEntries[a];
+        const PriceEntry& y = app.priceEntries[b];
+        if (x.date != y.date) return x.date < y.date;
+        return x.id < y.id;
+    });
+    return out;
+}
+
+static int FindPriceEntryIndex(AppState& app, const std::string& id) {
+    for (int i = 0; i < (int)app.priceEntries.size(); ++i)
+        if (app.priceEntries[i].id == id) return i;
+    return -1;
+}
+
+static int MarketWatchIndex(const AppState& app) {
+    for (int i = 0; i < (int)app.watches.size(); ++i)
+        if (app.watches[i].id == app.marketWatchId) return i;
+    return -1;
+}
+
+static void EnsureMarketWatch(AppState& app) {
+    if (MarketWatchIndex(app) >= 0) return;
+    app.marketWatchId.clear();
+    app.marketSelectedPriceId.clear();
+    if (app.watches.empty()) return;
+    if (app.selectedIndex >= 0 && app.selectedIndex < (int)app.watches.size())
+        app.marketWatchId = app.watches[app.selectedIndex].id;
+    else
+        app.marketWatchId = app.watches[0].id;
+}
+
+static void SetMarketWatch(AppState& app, const std::string& watchId) {
+    if (FindWatch(app, watchId)) {
+        app.marketWatchId = watchId;
+        app.marketSelectedPriceId.clear();
+    }
+}
+
+static void ShiftMarketWatch(AppState& app, int delta) {
+    if (app.watches.empty()) return;
+    EnsureMarketWatch(app);
+    int idx = MarketWatchIndex(app);
+    if (idx < 0) idx = 0;
+    idx = (idx + delta + (int)app.watches.size()) % (int)app.watches.size();
+    SetMarketWatch(app, app.watches[idx].id);
+}
+
+static void ClearPriceForm(AppState& app) {
+    memset(app.fPriceDate, 0, sizeof(app.fPriceDate));
+    memset(app.fPriceValue, 0, sizeof(app.fPriceValue));
+    memset(app.fPriceSource, 0, sizeof(app.fPriceSource));
+    app.editingPriceEntry = false;
+    app.editingPriceEntryIndex = -1;
+    app.marketFormWatchId.clear();
+}
+
+static void OpenAddPriceForm(AppState& app, const std::string& watchId) {
+    if (app.watches.empty()) {
+        SetStatus(app, "Add a watch to your collection first.");
+        return;
+    }
+    std::string target = watchId;
+    if (!FindWatch(app, target)) {
+        EnsureMarketWatch(app);
+        target = app.marketWatchId;
+    }
+    if (target.empty()) { SetStatus(app, "Choose a watch for this price entry."); return; }
+    ClearPriceForm(app);
+    app.marketFormWatchId = target;
+    std::time_t t = std::time(nullptr);
+    std::tm* now = std::localtime(&t);
+    snprintf(app.fPriceDate, sizeof(app.fPriceDate), "%s", DateKey(now->tm_year + 1900, now->tm_mon + 1, now->tm_mday).c_str());
+    app.showMarketTrends = true;
+    app.showMarketPriceForm = true;
+    RequestFocus(app, "Market Price Entry");
+}
+
+static void OpenEditPriceForm(AppState& app, const std::string& priceId) {
+    int idx = FindPriceEntryIndex(app, priceId);
+    if (idx < 0) { SetStatus(app, "No price entry selected to edit."); return; }
+    const PriceEntry& p = app.priceEntries[idx];
+    ClearPriceForm(app);
+    app.editingPriceEntry = true;
+    app.editingPriceEntryIndex = idx;
+    app.marketFormWatchId = p.watchId;
+    snprintf(app.fPriceDate, sizeof(app.fPriceDate), "%s", p.date.c_str());
+    snprintf(app.fPriceValue, sizeof(app.fPriceValue), "%.2f", p.price);
+    snprintf(app.fPriceSource, sizeof(app.fPriceSource), "%s", p.source.c_str());
+    app.showMarketTrends = true;
+    app.showMarketPriceForm = true;
+    RequestFocus(app, "Market Price Entry");
+}
+
+static void SubmitPriceForm(AppState& app) {
+    if (!app.showMarketPriceForm) return;
+    Watch* formWatch = FindWatch(app, app.marketFormWatchId);
+    if (!formWatch) { SetStatus(app, "Choose a watch for this price entry."); return; }
+    std::string date = Trim(app.fPriceDate);
+    if (!IsValidDateKey(date)) { SetStatus(app, "Enter a valid date as YYYY-MM-DD."); return; }
+    double price = 0.0;
+    if (!ParseDouble(app.fPriceValue, price) || price < 0.0) { SetStatus(app, "Enter a valid non-negative price."); return; }
+    std::string source = Trim(app.fPriceSource);
+
+    PriceEntry p;
+    if (app.editingPriceEntry && app.editingPriceEntryIndex >= 0 && app.editingPriceEntryIndex < (int)app.priceEntries.size())
+        p = app.priceEntries[app.editingPriceEntryIndex];
+    else
+        p.id = MakeId();
+    p.watchId = app.marketFormWatchId;
+    p.date = date;
+    p.price = price;
+    p.source = source;
+
+    if (app.editingPriceEntry && app.editingPriceEntryIndex >= 0 && app.editingPriceEntryIndex < (int)app.priceEntries.size()) {
+        app.priceEntries[app.editingPriceEntryIndex] = p;
+        SetStatus(app, "Price entry updated.");
+    } else {
+        app.priceEntries.push_back(p);
+        SetStatus(app, "Price entry added.");
+    }
+    SetMarketWatch(app, p.watchId);
+    app.marketSelectedPriceId = p.id;
+    SaveCollection(app);
+    app.showMarketPriceForm = false;
+    ClearPriceForm(app);
+}
+
+static void DeletePriceEntry(AppState& app, const std::string& id) {
+    int idx = FindPriceEntryIndex(app, id);
+    if (idx < 0) { SetStatus(app, "No price entry selected to delete."); return; }
+    app.priceEntries.erase(app.priceEntries.begin() + idx);
+    if (app.marketSelectedPriceId == id) app.marketSelectedPriceId.clear();
+    SaveCollection(app);
+    SetStatus(app, "Price entry deleted.");
+}
+
+static void ShiftMarketPriceSelection(AppState& app, int delta) {
+    EnsureMarketWatch(app);
+    std::vector<int> order = SortedPriceIndices(app, app.marketWatchId);
+    if (order.empty()) { app.marketSelectedPriceId.clear(); return; }
+    int pos = -1;
+    for (int i = 0; i < (int)order.size(); ++i)
+        if (app.priceEntries[order[i]].id == app.marketSelectedPriceId) { pos = i; break; }
+    if (pos < 0) pos = delta > 0 ? 0 : (int)order.size() - 1;
+    else pos = (pos + delta + (int)order.size()) % (int)order.size();
+    app.marketSelectedPriceId = app.priceEntries[order[pos]].id;
+}
+
 struct GraphPoint {
     double x = 0.0;
     double y = 0.0;
@@ -1071,8 +1291,9 @@ static void DrawMovementReadingForm(AppState& app) {
     ApplyPendingFocus(app, "Movement Health Reading");
     const char* title = app.editingReading ? "Edit Reading###MHReading" : "Add Reading###MHReading";
     if (ImGui::Begin(title, &app.showMovementReadingForm)) {
+        SetFocusedPanel(app, "MovementReadingForm");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 app.showMovementReadingForm = false;
                 ClearReadingForm(app);
             }
@@ -1141,7 +1362,8 @@ static void DrawMovementHealthWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(1020, 680), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Movement Health");
     if (ImGui::Begin("Movement Health", &app.showMovementHealth)) {
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        SetFocusedPanel(app, "MovementHealth");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showMovementHealth = false;
         }
@@ -1226,10 +1448,25 @@ static void DrawMovementHealthWindow(AppState& app) {
     DrawMovementReadingForm(app);
 }
 
+enum class CommandScope {
+    Global,
+    Collection,
+    AddWatch,
+    Journal,
+    WatchDatabase,
+    CollectionTrends,
+    MarketTrends,
+    MovementHealth,
+    Themes,
+    Keybindings,
+    FileDialog
+};
+
 struct CommandItem {
     std::string name;
     std::string hint;
     void (*action)(AppState&);
+    CommandScope scope = CommandScope::Global;
     std::string payload = {};
 };
 
@@ -1399,34 +1636,121 @@ static void CmdMovementHealthFormNextWatch(AppState& app) {
     app.movementFormWatchId = app.watches[eligible[pos]].id;
     RequestFocus(app, "Movement Health Reading");
 }
+
+static void CmdShowMarketTrends(AppState& app) {
+    EnsureMarketWatch(app);
+    app.showMarketTrends = true;
+    RequestFocus(app, "Market Trends");
+}
+static void CmdMarketTrendsViewWatch(AppState& app) {
+    SetMarketWatch(app, app.palettePayload);
+    EnsureMarketWatch(app);
+    app.showMarketTrends = true;
+    RequestFocus(app, "Market Trends");
+}
+static void CmdMarketTrendsLogForWatch(AppState& app) {
+    OpenAddPriceForm(app, app.palettePayload);
+}
+static void CmdMarketTrendsAddPrice(AppState& app) {
+    OpenAddPriceForm(app, app.marketWatchId);
+}
+static void CmdMarketTrendsSubmitPrice(AppState& app) {
+    if (app.showMarketPriceForm) SubmitPriceForm(app);
+    else SetStatus(app, "No price form is open.");
+}
+static void CmdMarketTrendsCancelPrice(AppState& app) {
+    if (app.showMarketPriceForm) {
+        app.showMarketPriceForm = false;
+        ClearPriceForm(app);
+        SetStatus(app, "Price form cancelled.");
+    } else SetStatus(app, "No price form is open.");
+}
+static void CmdMarketTrendsEditPrice(AppState& app) {
+    OpenEditPriceForm(app, app.marketSelectedPriceId);
+}
+static void CmdMarketTrendsDeletePrice(AppState& app) {
+    DeletePriceEntry(app, app.marketSelectedPriceId);
+}
+static void CmdMarketTrendsPrevWatch(AppState& app) {
+    app.showMarketTrends = true;
+    ShiftMarketWatch(app, -1);
+    RequestFocus(app, "Market Trends");
+}
+static void CmdMarketTrendsNextWatch(AppState& app) {
+    app.showMarketTrends = true;
+    ShiftMarketWatch(app, 1);
+    RequestFocus(app, "Market Trends");
+}
+static void CmdMarketTrendsPrevPrice(AppState& app) {
+    app.showMarketTrends = true;
+    ShiftMarketPriceSelection(app, -1);
+    RequestFocus(app, "Market Trends");
+}
+static void CmdMarketTrendsNextPrice(AppState& app) {
+    app.showMarketTrends = true;
+    ShiftMarketPriceSelection(app, 1);
+    RequestFocus(app, "Market Trends");
+}
+static void CmdMarketTrendsFormPrevWatch(AppState& app) {
+    if (app.watches.empty()) return;
+    int idx = -1;
+    for (int i = 0; i < (int)app.watches.size(); ++i)
+        if (app.watches[i].id == app.marketFormWatchId) { idx = i; break; }
+    if (idx < 0) idx = 0;
+    idx = (idx - 1 + (int)app.watches.size()) % (int)app.watches.size();
+    app.marketFormWatchId = app.watches[idx].id;
+    RequestFocus(app, "Market Price Entry");
+}
+static void CmdMarketTrendsFormNextWatch(AppState& app) {
+    if (app.watches.empty()) return;
+    int idx = -1;
+    for (int i = 0; i < (int)app.watches.size(); ++i)
+        if (app.watches[i].id == app.marketFormWatchId) { idx = i; break; }
+    if (idx < 0) idx = 0;
+    idx = (idx + 1) % (int)app.watches.size();
+    app.marketFormWatchId = app.watches[idx].id;
+    RequestFocus(app, "Market Price Entry");
+}
 static const CommandItem kCommands[] = {
-    { "Add Watch",              "Create a new watch entry",          CmdAddWatch },
-    { "Edit Watch",             "Edit the selected watch",           CmdEditWatch },
-    { "Delete Watch",           "Delete the selected watch",         CmdDeleteWatch },
-    { "Save Watch Form",        "Submit Add/Edit Watch form",        CmdSubmitWatchForm },
-    { "Browse for Image",       "Open image file picker",            CmdBrowseImage },
-    { "Show Collection",        "Open the collection window",        CmdShowCollection },
-    { "Show Journal",           "Open wear journal / calendar",      CmdShowJournal },
-    { "Journal: Previous Month","Go back one month",                 CmdJournalPrevMonth },
-    { "Journal: Next Month",    "Go forward one month",              CmdJournalNextMonth },
-    { "Journal: Today",         "Jump to today",                     CmdJournalToday },
-    { "Show Watch Database",    "Open editable watch data table",    CmdShowWatchDatabase },
-    { "Show Collection Trends", "Most worn watches this year",       CmdShowCollectionTrends },
-    { "Show Movement Health",   "Open movement health graphs",       CmdShowMovementHealth },
-    { "Movement Health: Add Reading",       "Open reading entry form",         CmdMovementHealthAddReading },
-    { "Movement Health: Submit Reading",    "Save the reading form",           CmdMovementHealthSubmitReading },
-    { "Movement Health: Cancel Reading",    "Close the reading form",          CmdMovementHealthCancelReading },
-    { "Movement Health: Edit Reading",      "Edit the selected reading",       CmdMovementHealthEditReading },
-    { "Movement Health: Delete Reading",    "Delete the selected reading",     CmdMovementHealthDeleteReading },
-    { "Movement Health: Previous Watch",    "View previous watch's readings",  CmdMovementHealthPrevWatch },
-    { "Movement Health: Next Watch",        "View next watch's readings",      CmdMovementHealthNextWatch },
-    { "Movement Health: Previous Reading",  "Select previous reading",         CmdMovementHealthPrevReading },
-    { "Movement Health: Next Reading",      "Select next reading",             CmdMovementHealthNextReading },
-    { "Movement Health: Form Prev Watch",   "Choose previous watch in form",   CmdMovementHealthFormPrevWatch },
-    { "Movement Health: Form Next Watch",   "Choose next watch in form",       CmdMovementHealthFormNextWatch },
-    { "Save Collection",        "Save data to disk",                 CmdSave },
-    { "Keybindings",            "Show keyboard shortcuts",           CmdShowKeybindings },
-    { "Themes",                 "Pick a color theme",                CmdShowThemes },
+    { "Add Watch",              "Create a new watch entry",          CmdAddWatch,                 CommandScope::Global },
+    { "Edit Watch",             "Edit the selected watch",           CmdEditWatch,                CommandScope::Collection },
+    { "Delete Watch",           "Delete the selected watch",         CmdDeleteWatch,              CommandScope::Collection },
+    { "Save Watch Form",        "Submit Add/Edit Watch form",        CmdSubmitWatchForm,          CommandScope::AddWatch },
+    { "Browse for Image",       "Open image file picker",            CmdBrowseImage,              CommandScope::AddWatch },
+    { "Show Collection",        "Open the collection window",        CmdShowCollection,           CommandScope::Global },
+    { "Show Journal",           "Open wear journal / calendar",      CmdShowJournal,              CommandScope::Global },
+    { "Journal: Previous Month","Go back one month",                 CmdJournalPrevMonth,         CommandScope::Journal },
+    { "Journal: Next Month",    "Go forward one month",              CmdJournalNextMonth,         CommandScope::Journal },
+    { "Journal: Today",         "Jump to today",                     CmdJournalToday,             CommandScope::Journal },
+    { "Show Watch Database",    "Open editable watch data table",    CmdShowWatchDatabase,        CommandScope::Global },
+    { "Show Collection Trends", "Wear and case size trends",         CmdShowCollectionTrends,     CommandScope::Global },
+    { "Show Market Trends",     "Track retail/market prices over time", CmdShowMarketTrends,      CommandScope::Global },
+    { "Market Trends: Add Price",           "Open price entry form",            CmdMarketTrendsAddPrice,      CommandScope::MarketTrends },
+    { "Market Trends: Submit Price",        "Save the price form",              CmdMarketTrendsSubmitPrice,   CommandScope::MarketTrends },
+    { "Market Trends: Cancel Price",        "Close the price form",             CmdMarketTrendsCancelPrice,   CommandScope::MarketTrends },
+    { "Market Trends: Edit Price",          "Edit the selected price entry",    CmdMarketTrendsEditPrice,     CommandScope::MarketTrends },
+    { "Market Trends: Delete Price",        "Delete the selected price entry",  CmdMarketTrendsDeletePrice,   CommandScope::MarketTrends },
+    { "Market Trends: Previous Watch",      "View previous watch's prices",     CmdMarketTrendsPrevWatch,     CommandScope::MarketTrends },
+    { "Market Trends: Next Watch",          "View next watch's prices",         CmdMarketTrendsNextWatch,     CommandScope::MarketTrends },
+    { "Market Trends: Previous Price",      "Select previous price entry",      CmdMarketTrendsPrevPrice,     CommandScope::MarketTrends },
+    { "Market Trends: Next Price",          "Select next price entry",          CmdMarketTrendsNextPrice,     CommandScope::MarketTrends },
+    { "Market Trends: Form Prev Watch",     "Choose previous watch in form",    CmdMarketTrendsFormPrevWatch, CommandScope::MarketTrends },
+    { "Market Trends: Form Next Watch",     "Choose next watch in form",        CmdMarketTrendsFormNextWatch, CommandScope::MarketTrends },
+    { "Show Movement Health",   "Open movement health graphs",       CmdShowMovementHealth,       CommandScope::Global },
+    { "Movement Health: Add Reading",       "Open reading entry form",         CmdMovementHealthAddReading,      CommandScope::MovementHealth },
+    { "Movement Health: Submit Reading",    "Save the reading form",           CmdMovementHealthSubmitReading,   CommandScope::MovementHealth },
+    { "Movement Health: Cancel Reading",    "Close the reading form",          CmdMovementHealthCancelReading,   CommandScope::MovementHealth },
+    { "Movement Health: Edit Reading",      "Edit the selected reading",       CmdMovementHealthEditReading,     CommandScope::MovementHealth },
+    { "Movement Health: Delete Reading",    "Delete the selected reading",     CmdMovementHealthDeleteReading,   CommandScope::MovementHealth },
+    { "Movement Health: Previous Watch",    "View previous watch's readings",  CmdMovementHealthPrevWatch,     CommandScope::MovementHealth },
+    { "Movement Health: Next Watch",        "View next watch's readings",      CmdMovementHealthNextWatch,     CommandScope::MovementHealth },
+    { "Movement Health: Previous Reading",  "Select previous reading",         CmdMovementHealthPrevReading,   CommandScope::MovementHealth },
+    { "Movement Health: Next Reading",      "Select next reading",             CmdMovementHealthNextReading,   CommandScope::MovementHealth },
+    { "Movement Health: Form Prev Watch",   "Choose previous watch in form",   CmdMovementHealthFormPrevWatch, CommandScope::MovementHealth },
+    { "Movement Health: Form Next Watch",   "Choose next watch in form",       CmdMovementHealthFormNextWatch, CommandScope::MovementHealth },
+    { "Save Collection",        "Save data to disk",                 CmdSave,                     CommandScope::Global },
+    { "Keybindings",            "Show keyboard shortcuts",           CmdShowKeybindings,          CommandScope::Global },
+    { "Themes",                 "Pick a color theme",                CmdShowThemes,               CommandScope::Global },
 };
 static const int kCommandCount = (int)(sizeof(kCommands) / sizeof(kCommands[0]));
 
@@ -1437,7 +1761,8 @@ static void DrawFileDialog(AppState& app) {
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ApplyPendingFocus(app, "Select Image##filedialog");
     if (ImGui::Begin("Select Image##filedialog", &app.showFileDialog)) {
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        SetFocusedPanel(app, "FileDialog");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showFileDialog = false;
         }
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
@@ -1583,8 +1908,9 @@ static void DrawAddWatchWindow(AppState& app) {
     const char* title = app.editing ? "Edit Watch###AddWatch" : "Add Watch###AddWatch";
     ApplyPendingFocus(app, "AddWatch");
     if (ImGui::Begin(title, &app.showAddWatch)) {
+        SetFocusedPanel(app, "AddWatch");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !app.showFileDialog) {
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 app.showAddWatch = false;
                 ClearForm(app);
             }
@@ -1612,6 +1938,7 @@ static void DrawAddWatchWindow(AppState& app) {
             }
             ImGui::EndCombo();
         }
+        ImGui::InputText("Movement Caliber", app.fCaliber, sizeof(app.fCaliber));
         ImGui::InputText("Case Size", app.fCaseSize, sizeof(app.fCaseSize));
         ImGui::InputText("Case Height", app.fCaseHeight, sizeof(app.fCaseHeight));
         ImGui::InputText("Lug to Lug", app.fLugToLug, sizeof(app.fLugToLug));
@@ -1673,7 +2000,8 @@ static void DrawCollectionWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(900, 600), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Collection");
     if (ImGui::Begin("Collection", &app.showCollection)) {
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
+        SetFocusedPanel(app, "Collection");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showCollection = false;
         }
         // Left panel: list
@@ -1685,20 +2013,26 @@ static void DrawCollectionWindow(AppState& app) {
             ImGui::TextDisabled("Use Ctrl+/ for commands.");
         }
 
+        std::vector<int> order = SortedWatchIndicesByLabel(app);
+        int selPos = -1;
+        for (int i = 0; i < (int)order.size(); ++i) if (order[i] == app.selectedIndex) { selPos = i; break; }
+
         bool listFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_RootAndChildWindows);
         bool textActive = ImGui::GetIO().WantTextInput;
-        if (listFocused && !textActive && !app.watches.empty()) {
+        if (listFocused && !textActive && !order.empty()) {
             if (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
-                app.selectedIndex = std::min(app.selectedIndex + 1, (int)app.watches.size() - 1);
+                selPos = (selPos < 0) ? 0 : std::min(selPos + 1, (int)order.size() - 1);
+                app.selectedIndex = order[selPos];
             }
             if (ImGui::IsKeyPressed(ImGuiKey_K) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
-                app.selectedIndex = std::max(app.selectedIndex - 1, 0);
+                selPos = (selPos < 0) ? 0 : std::max(selPos - 1, 0);
+                app.selectedIndex = order[selPos];
             }
             if (ImGui::IsKeyPressed(ImGuiKey_G) && !ImGui::GetIO().KeyShift) {
-                app.selectedIndex = 0;
+                app.selectedIndex = order.front();
             }
             if (ImGui::IsKeyPressed(ImGuiKey_G) && ImGui::GetIO().KeyShift) {
-                app.selectedIndex = (int)app.watches.size() - 1;
+                app.selectedIndex = order.back();
             }
             if (ImGui::IsKeyPressed(ImGuiKey_E) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
                 OpenEditWatch(app, app.selectedIndex);
@@ -1708,12 +2042,10 @@ static void DrawCollectionWindow(AppState& app) {
             }
         }
 
-        for (int i = 0; i < (int)app.watches.size(); ++i) {
+        for (int pos = 0; pos < (int)order.size(); ++pos) {
+            int i = order[pos];
             const Watch& w = app.watches[i];
-            std::string label = w.brand;
-            if (!w.model.empty()) { if (!label.empty()) label += " "; label += w.model; }
-            if (label.empty()) label = "(untitled)";
-            label += "##" + w.id;
+            std::string label = WatchLabel(w) + "##" + w.id;
             if (ImGui::Selectable(label.c_str(), app.selectedIndex == i)) {
                 app.selectedIndex = i;
             }
@@ -1754,7 +2086,7 @@ static void DrawCollectionWindow(AppState& app) {
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                if (ImGui::Button("Cancel", ImVec2(120, 0)) || (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::EndPopup();
@@ -1763,6 +2095,7 @@ static void DrawCollectionWindow(AppState& app) {
             ImGui::Separator();
             if (!w.reference.empty()) { ImGui::Text("Reference:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.reference.c_str()); }
             if (!w.movement.empty())  { ImGui::Text("Movement Type:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.movement.c_str()); }
+            if (!w.caliber.empty())   { ImGui::Text("Movement Caliber:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.caliber.c_str()); }
             if (!w.battery.empty())   { ImGui::Text("Battery:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.battery.c_str()); }
             if (!w.caseSize.empty())  { ImGui::Text("Case Size:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.caseSize.c_str()); }
             if (!w.caseHeight.empty()) { ImGui::Text("Case Height:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.caseHeight.c_str()); }
@@ -1841,7 +2174,7 @@ static void DbMovementCell(AppState& app, Watch& w) {
 
 static bool DbRowMatches(const Watch& w, const std::string& q) {
     if (q.empty()) return true;
-    std::string hay = w.brand + " " + w.model + " " + w.reference + " " + w.movement + " " + w.battery
+    std::string hay = w.brand + " " + w.model + " " + w.reference + " " + w.movement + " " + w.caliber + " " + w.battery
         + " " + w.caseSize + " " + w.caseHeight + " " + w.lugToLug + " " + w.lugWidth + " "
         + w.crystal + " " + w.waterResistance + " " + w.serviceDate + " " + w.batteryDate + " " + w.notes;
     return ContainsCI(hay, q);
@@ -1852,7 +2185,8 @@ static void DrawWatchDatabaseWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(1280, 720), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Watch Database");
     if (ImGui::Begin("Watch Database", &app.showWatchDatabase)) {
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        SetFocusedPanel(app, "WatchDatabase");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showWatchDatabase = false;
         }
@@ -1872,12 +2206,13 @@ static void DrawWatchDatabaseWindow(AppState& app) {
         ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX
             | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable
             | ImGuiTableFlags_Hideable | ImGuiTableFlags_SizingFixedFit;
-        if (ImGui::BeginTable("##watchdb", 14, flags, ImVec2(0, 0))) {
+        if (ImGui::BeginTable("##watchdb", 15, flags, ImVec2(0, 0))) {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Brand", ImGuiTableColumnFlags_WidthFixed, 120.0f);
             ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthFixed, 140.0f);
             ImGui::TableSetupColumn("Reference", ImGuiTableColumnFlags_WidthFixed, 110.0f);
             ImGui::TableSetupColumn("Movement Type", ImGuiTableColumnFlags_WidthFixed, 140.0f);
+            ImGui::TableSetupColumn("Caliber", ImGuiTableColumnFlags_WidthFixed, 120.0f);
             ImGui::TableSetupColumn("Battery", ImGuiTableColumnFlags_WidthFixed, 100.0f);
             ImGui::TableSetupColumn("Case Size", ImGuiTableColumnFlags_WidthFixed, 90.0f);
             ImGui::TableSetupColumn("Case Height", ImGuiTableColumnFlags_WidthFixed, 95.0f);
@@ -1903,6 +2238,8 @@ static void DrawWatchDatabaseWindow(AppState& app) {
                 DbTextCell(app, "reference", w.reference);
                 ImGui::TableNextColumn();
                 DbMovementCell(app, w);
+                ImGui::TableNextColumn();
+                DbTextCell(app, "caliber", w.caliber);
                 ImGui::TableNextColumn();
                 DbTextCell(app, "battery", w.battery);
                 ImGui::TableNextColumn();
@@ -1939,6 +2276,7 @@ static void DrawThemesWindow(AppState& app) {
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ApplyPendingFocus(app, "Themes");
     if (ImGui::Begin("Themes###themedialog", &app.showThemes)) {
+        SetFocusedPanel(app, "Themes");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
             if (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
                 app.themeSelection = (app.themeSelection + 1) % kThemeCount;
@@ -1958,7 +2296,7 @@ static void DrawThemesWindow(AppState& app) {
         bool confirm = false, cancel = false;
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
             if (!suppressEnter && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))) confirm = true;
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) cancel = true;
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) cancel = true;
         }
 
         ImGui::Text("Choose a theme (live preview)");
@@ -2013,39 +2351,291 @@ static void DrawThemesWindow(AppState& app) {
     ImGui::End();
 }
 
+static void DrawMarketPriceForm(AppState& app) {
+    if (!app.showMarketPriceForm) return;
+    ImGui::SetNextWindowSize(ImVec2(500, 340), ImGuiCond_FirstUseEver);
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ApplyPendingFocus(app, "Market Price Entry");
+    const char* title = app.editingPriceEntry ? "Edit Price Entry###MarketPrice" : "Add Price Entry###MarketPrice";
+    if (ImGui::Begin(title, &app.showMarketPriceForm)) {
+        SetFocusedPanel(app, "MarketPriceForm");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                app.showMarketPriceForm = false;
+                ClearPriceForm(app);
+            }
+            if (ImGui::GetIO().KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)))
+                SubmitPriceForm(app);
+        }
+
+        if (app.watches.empty()) {
+            ImGui::TextDisabled("No watches in collection.");
+        } else {
+            int formWidx = -1;
+            for (int i = 0; i < (int)app.watches.size(); ++i)
+                if (app.watches[i].id == app.marketFormWatchId) { formWidx = i; break; }
+            if (formWidx < 0) { formWidx = 0; app.marketFormWatchId = app.watches[0].id; }
+
+            if (ImGui::Button("<##pricePrevWatch")) {
+                formWidx = (formWidx - 1 + (int)app.watches.size()) % (int)app.watches.size();
+                app.marketFormWatchId = app.watches[formWidx].id;
+            }
+            ImGui::SameLine();
+            if (ImGui::BeginCombo("Watch", WatchLabel(app.watches[formWidx]).c_str())) {
+                for (int i = 0; i < (int)app.watches.size(); ++i) {
+                    bool isSel = (i == formWidx);
+                    if (ImGui::Selectable(WatchLabel(app.watches[i]).c_str(), isSel)) {
+                        formWidx = i;
+                        app.marketFormWatchId = app.watches[i].id;
+                    }
+                    if (isSel) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(">##priceNextWatch")) {
+                formWidx = (formWidx + 1) % (int)app.watches.size();
+                app.marketFormWatchId = app.watches[formWidx].id;
+            }
+        }
+
+        ImGui::Separator();
+        ImGui::InputText("Date", app.fPriceDate, sizeof(app.fPriceDate));
+        ImGui::SameLine();
+        ImGui::TextDisabled("(YYYY-MM-DD)");
+        ImGui::InputText("Price", app.fPriceValue, sizeof(app.fPriceValue));
+        ImGui::InputText("Source", app.fPriceSource, sizeof(app.fPriceSource));
+        ImGui::SameLine();
+        ImGui::TextDisabled("(eBay, Chrono24, AD, etc.)");
+        ImGui::Separator();
+        if (ImGui::Button(app.editingPriceEntry ? "Save Price" : "Add Price")) {
+            SubmitPriceForm(app);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel##price")) {
+            app.showMarketPriceForm = false;
+            ClearPriceForm(app);
+        }
+    }
+    ImGui::End();
+}
+
+static void DrawMarketTrendsWindow(AppState& app) {
+    if (!app.showMarketTrends) return;
+    EnsureMarketWatch(app);
+
+    std::time_t now = std::time(nullptr);
+    std::tm* nowTm = std::localtime(&now);
+    int currentYear = nowTm->tm_year + 1900;
+    if (app.marketYearFrom == 0) app.marketYearFrom = currentYear;
+    if (app.marketYearTo == 0) app.marketYearTo = currentYear;
+    if (app.marketYearFrom < 2000) app.marketYearFrom = 2000;
+    if (app.marketYearTo < 2000) app.marketYearTo = 2000;
+    if (app.marketYearFrom > currentYear + 1) app.marketYearFrom = currentYear + 1;
+    if (app.marketYearTo > currentYear + 1) app.marketYearTo = currentYear + 1;
+    if (app.marketYearFrom > app.marketYearTo) app.marketYearFrom = app.marketYearTo;
+
+    ImGui::SetNextWindowSize(ImVec2(1100, 720), ImGuiCond_FirstUseEver);
+    ApplyPendingFocus(app, "Market Trends");
+    if (ImGui::Begin("Market Trends", &app.showMarketTrends)) {
+        SetFocusedPanel(app, "MarketTrends");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() &&
+            ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
+            app.showMarketTrends = false;
+        }
+
+        if (app.watches.empty()) {
+            ImGui::TextDisabled("No watches in collection yet.");
+        } else {
+            int widx = MarketWatchIndex(app);
+            if (widx < 0) { EnsureMarketWatch(app); widx = MarketWatchIndex(app); }
+
+            if (ImGui::Button("<##mktPrevWatch")) ShiftMarketWatch(app, -1);
+            ImGui::SameLine();
+            ImGui::Text("Watch: %s", WatchLabel(app.watches[widx]).c_str());
+            ImGui::SameLine();
+            if (ImGui::Button(">##mktNextWatch")) ShiftMarketWatch(app, 1);
+            ImGui::SameLine();
+            if (ImGui::Button("Add Price")) OpenAddPriceForm(app, app.marketWatchId);
+
+            ImGui::SameLine();
+            ImGui::Dummy(ImVec2(20, 0));
+            ImGui::SameLine();
+            ImGui::TextUnformatted("Range:");
+            ImGui::SameLine();
+            if (ImGui::Button("-##yfrom")) app.marketYearFrom--;
+            ImGui::SameLine();
+            ImGui::Text("%d", app.marketYearFrom);
+            ImGui::SameLine();
+            if (ImGui::Button("+##yfrom")) app.marketYearFrom++;
+            ImGui::SameLine();
+            ImGui::TextUnformatted("to");
+            ImGui::SameLine();
+            if (ImGui::Button("-##yto")) app.marketYearTo--;
+            ImGui::SameLine();
+            ImGui::Text("%d", app.marketYearTo);
+            ImGui::SameLine();
+            if (ImGui::Button("+##yto")) app.marketYearTo++;
+            ImGui::SameLine();
+            if (ImGui::Button("This Year")) { app.marketYearFrom = currentYear; app.marketYearTo = currentYear; }
+            if (app.marketYearFrom > app.marketYearTo) app.marketYearFrom = app.marketYearTo;
+
+            ImGui::TextDisabled("Log retail/market prices per date (eBay, Chrono24, AD, etc.) to see trends.");
+            ImGui::Separator();
+
+            std::vector<int> orderAll = SortedPriceIndices(app, app.marketWatchId);
+            std::vector<int> order;
+            std::string fromKey = std::to_string(app.marketYearFrom) + "-01-01";
+            std::string toKey = std::to_string(app.marketYearTo) + "-12-31";
+            for (int i : orderAll) {
+                const auto& p = app.priceEntries[i];
+                if (p.date >= fromKey && p.date <= toKey) order.push_back(i);
+            }
+
+            std::vector<GraphPoint> pts;
+            for (int i : order) {
+                const PriceEntry& p = app.priceEntries[i];
+                pts.push_back({DateToDayNumber(p.date), p.price, p.date});
+            }
+            double xlo = DateToDayNumber(DateKey(app.marketYearFrom, 1, 1));
+            double xhi = DateToDayNumber(DateKey(app.marketYearTo, 12, 31));
+            if (xhi - xlo < 1e-9) { xlo -= 1.0; xhi += 1.0; }
+            if (pts.size() == 1) {
+                // keep range but ensure point is visible; DrawLineGraph handles mapping
+            }
+
+            ImGui::BeginChild("##marketgraph", ImVec2(-360, 0), true);
+            ImGui::Text("Price Trend (%d - %d)", app.marketYearFrom, app.marketYearTo);
+            ImGui::Separator();
+            DrawLineGraph("Price", "", pts, xlo, xhi, false, true);
+
+            // quick stats
+            if (!order.empty()) {
+                double minP = app.priceEntries[order[0]].price;
+                double maxP = minP, sum = 0.0;
+                for (int i : order) { minP = std::min(minP, app.priceEntries[i].price); maxP = std::max(maxP, app.priceEntries[i].price); sum += app.priceEntries[i].price; }
+                double avg = sum / (double)order.size();
+                const PriceEntry& latest = app.priceEntries[order.back()];
+                ImGui::Separator();
+                ImGui::Text("Latest: %.2f  (%s, %s)", latest.price, latest.date.c_str(), latest.source.empty() ? "no source" : latest.source.c_str());
+                ImGui::Text("Min: %.2f   Max: %.2f   Avg: %.2f   Points: %zu", minP, maxP, avg, order.size());
+            } else {
+                ImGui::TextDisabled("No price entries in selected range.");
+            }
+            ImGui::EndChild();
+
+            ImGui::SameLine();
+            ImGui::BeginChild("##marketlist", ImVec2(0, 0), true);
+            ImGui::Text("Price Entries (%zu)", order.size());
+            ImGui::Separator();
+            bool listFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput;
+            if (listFocused) {
+                if (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) ShiftMarketPriceSelection(app, 1);
+                if (ImGui::IsKeyPressed(ImGuiKey_K) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) ShiftMarketPriceSelection(app, -1);
+                if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_E)) OpenEditPriceForm(app, app.marketSelectedPriceId);
+                if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_X)) DeletePriceEntry(app, app.marketSelectedPriceId);
+            }
+            if (order.empty()) {
+                ImGui::TextDisabled("No price entries for this range.");
+                ImGui::TextDisabled("Use 'Add Price' to log one.");
+            }
+            for (int i : order) {
+                const PriceEntry& p = app.priceEntries[i];
+                bool selected = (app.marketSelectedPriceId == p.id);
+                char buf[256];
+                const char* src = p.source.empty() ? "-" : p.source.c_str();
+                snprintf(buf, sizeof(buf), "%s  %.2f  [%s]##mkt%s", p.date.c_str(), p.price, src, p.id.c_str());
+                if (ImGui::Selectable(buf, selected)) app.marketSelectedPriceId = p.id;
+                if (selected && (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_K) ||
+                                 ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)))
+                    ImGui::SetScrollHereY(0.5f);
+            }
+            ImGui::Separator();
+            if (ImGui::Button("Edit##mkt")) OpenEditPriceForm(app, app.marketSelectedPriceId);
+            ImGui::SameLine();
+            if (ImGui::Button("Delete##mkt")) DeletePriceEntry(app, app.marketSelectedPriceId);
+            ImGui::EndChild();
+        }
+    }
+    ImGui::End();
+    DrawMarketPriceForm(app);
+}
+
+static void CmdJumpCollection(AppState& app) { app.showCollection = true; RequestFocus(app, "Collection"); }
+static void CmdJumpAddWatch(AppState& app) { if (app.showAddWatch) RequestFocus(app, "AddWatch"); else { OpenAddWatch(app); } }
+static void CmdJumpJournal(AppState& app) { if (app.showJournal) RequestFocus(app, "Journal"); else CmdShowJournal(app); }
+static void CmdJumpWatchDatabase(AppState& app) { app.showWatchDatabase = true; RequestFocus(app, "Watch Database"); }
+static void CmdJumpCollectionTrends(AppState& app) { app.showCollectionTrends = true; RequestFocus(app, "Collection Trends"); }
+static void CmdJumpMarketTrends(AppState& app) { EnsureMarketWatch(app); app.showMarketTrends = true; RequestFocus(app, "Market Trends"); }
+static void CmdJumpMovementHealth(AppState& app) { EnsureMovementWatch(app); app.showMovementHealth = true; RequestFocus(app, "Movement Health"); }
+static void CmdJumpThemes(AppState& app) { if (app.showThemes) RequestFocus(app, "Themes"); else CmdShowThemes(app); }
+static void CmdJumpKeybindings(AppState& app) { app.showKeybindings = true; RequestFocus(app, "Keybindings"); }
+
+static bool CommandVisibleForFocus(const AppState& app, const CommandItem& c) {
+    const std::string& f = app.focusedPanel;
+    if (c.scope == CommandScope::Global) return true;
+    if (c.scope == CommandScope::Collection) return f == "Collection";
+    if (c.scope == CommandScope::AddWatch) return f == "AddWatch";
+    if (c.scope == CommandScope::Journal) return f == "Journal";
+    if (c.scope == CommandScope::WatchDatabase) return f == "WatchDatabase";
+    if (c.scope == CommandScope::CollectionTrends) return f == "CollectionTrends";
+    if (c.scope == CommandScope::MarketTrends) return f == "MarketTrends" || f == "MarketPriceForm";
+    if (c.scope == CommandScope::MovementHealth) return f == "MovementHealth" || f == "MovementReadingForm";
+    if (c.scope == CommandScope::Themes) return f == "Themes";
+    if (c.scope == CommandScope::Keybindings) return f == "Keybindings";
+    if (c.scope == CommandScope::FileDialog) return f == "FileDialog";
+    return false;
+}
+
 static void DrawCommandPalette(AppState& app, bool& requestQuit) {
     if (!app.showCommandPalette) return;
 
     ImGui::OpenPopup("Command Palette");
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.35f));
-    ImGui::SetNextWindowSize(ImVec2(520, 0));
+    ImGui::SetNextWindowSize(ImVec2(560, 0));
 
     if (ImGui::BeginPopupModal("Command Palette", &app.showCommandPalette, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
-        // Handle Escape key to close the palette
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showCommandPalette = false;
         }
         bool submitted = ImGui::InputText("##cmd", app.commandQuery, sizeof(app.commandQuery),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(-1);
 
-        // build command list (static commands plus per-watch movement health actions)
-        std::vector<CommandItem> commands(kCommands, kCommands + kCommandCount);
-        for (const auto& w : app.watches) {
-            if (!IsMovementHealthWatch(w)) continue;
-            std::string label = WatchLabel(w);
-            commands.push_back({ "Movement Health: View " + label, "Show readings and graph for " + label, CmdMovementHealthViewWatch, w.id });
-            commands.push_back({ "Movement Health: Log for " + label, "Add a reading for " + label, CmdMovementHealthLogForWatch, w.id });
+        std::vector<CommandItem> commands;
+        // Jump commands for visible tools
+        if (app.showCollection)      commands.push_back({ "Jump to Collection", "Focus the Collection window", CmdJumpCollection, CommandScope::Global });
+        if (app.showAddWatch)        commands.push_back({ "Jump to Add/Edit Watch", "Focus the watch form", CmdJumpAddWatch, CommandScope::Global });
+        if (app.showJournal)         commands.push_back({ "Jump to Journal", "Focus the Journal window", CmdJumpJournal, CommandScope::Global });
+        if (app.showWatchDatabase)   commands.push_back({ "Jump to Watch Database", "Focus the Watch Database", CmdJumpWatchDatabase, CommandScope::Global });
+        if (app.showCollectionTrends)commands.push_back({ "Jump to Collection Trends", "Focus Collection Trends", CmdJumpCollectionTrends, CommandScope::Global });
+        if (app.showMarketTrends)    commands.push_back({ "Jump to Market Trends", "Focus Market Trends", CmdJumpMarketTrends, CommandScope::Global });
+        if (app.showMovementHealth)  commands.push_back({ "Jump to Movement Health", "Focus Movement Health", CmdJumpMovementHealth, CommandScope::Global });
+        if (app.showThemes)          commands.push_back({ "Jump to Themes", "Focus Themes", CmdJumpThemes, CommandScope::Global });
+        if (app.showKeybindings)     commands.push_back({ "Jump to Keybindings", "Focus Keybindings", CmdJumpKeybindings, CommandScope::Global });
+
+        // Static commands filtered by focus scope (global always shown)
+        for (int i = 0; i < kCommandCount; ++i) {
+            if (CommandVisibleForFocus(app, kCommands[i])) commands.push_back(kCommands[i]);
         }
 
-        // build filtered list
+        // Per-watch actions (global-ish but useful; keep available)
+        for (const auto& w : app.watches) {
+            std::string label = WatchLabel(w);
+            commands.push_back({ "Market Trends: View " + label, "Show price trend for " + label, CmdMarketTrendsViewWatch, CommandScope::Global, w.id });
+            commands.push_back({ "Market Trends: Log for " + label, "Add a price entry for " + label, CmdMarketTrendsLogForWatch, CommandScope::Global, w.id });
+            if (!IsMovementHealthWatch(w)) continue;
+            commands.push_back({ "Movement Health: View " + label, "Show readings and graph for " + label, CmdMovementHealthViewWatch, CommandScope::Global, w.id });
+            commands.push_back({ "Movement Health: Log for " + label, "Add a reading for " + label, CmdMovementHealthLogForWatch, CommandScope::Global, w.id });
+        }
+
         std::vector<int> matches;
         for (int i = 0; i < (int)commands.size(); ++i) {
             if (ContainsCI(commands[i].name, app.commandQuery) || ContainsCI(commands[i].hint, app.commandQuery))
                 matches.push_back(i);
         }
-        // extra command: quit
         bool showQuit = ContainsCI("Quit", app.commandQuery) || ContainsCI("Exit application", app.commandQuery);
 
         if (app.commandSelection >= (int)matches.size() + (showQuit ? 1 : 0)) app.commandSelection = 0;
@@ -2062,7 +2652,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
         }
 
         ImGui::Separator();
-        ImGui::BeginChild("##cmdlist", ImVec2(0, 220), false);
+        ImGui::BeginChild("##cmdlist", ImVec2(0, 260), false);
         int idxShown = 0;
         for (int mi = 0; mi < (int)matches.size(); ++mi) {
             int ci = matches[mi];
@@ -2077,7 +2667,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
                 ImGui::CloseCurrentPopup();
             }
             if (selected) ImGui::SetItemDefaultFocus();
-            ImGui::SameLine(260);
+            ImGui::SameLine(300);
             ImGui::TextDisabled("%s", commands[ci].hint.c_str());
             idxShown++;
         }
@@ -2089,7 +2679,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
                 ImGui::CloseCurrentPopup();
             }
             if (selected) ImGui::SetItemDefaultFocus();
-            ImGui::SameLine(260);
+            ImGui::SameLine(300);
             ImGui::TextDisabled("Exit the application");
             idxShown++;
         }
@@ -2099,7 +2689,6 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
         ImGui::EndChild();
 
         if (submitted && total > 0) {
-            // execute selected
             if (app.commandSelection < (int)matches.size()) {
                 int ci = matches[app.commandSelection];
                 app.palettePayload = commands[ci].payload;
@@ -2113,10 +2702,9 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
             ImGui::CloseCurrentPopup();
         }
 
-        ImGui::TextDisabled("Up/Down to navigate, Enter to run, Esc to close");
+        ImGui::TextDisabled("Up/Down navigate, Enter run, Esc close. Context: %s", app.focusedPanel.empty() ? "none" : app.focusedPanel.c_str());
         ImGui::EndPopup();
     } else {
-        // popup closed externally
         app.commandQuery[0] = '\0';
         app.commandSelection = 0;
     }
@@ -2129,7 +2717,8 @@ static void DrawKeybindingsWindow(AppState& app) {
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ApplyPendingFocus(app, "Keybindings");
     if (ImGui::Begin("Keybindings", &app.showKeybindings)) {
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        SetFocusedPanel(app, "Keybindings");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showKeybindings = false;
         }
         ImGui::TextUnformatted("Global");
@@ -2181,9 +2770,22 @@ static void DrawKeybindingsWindow(AppState& app) {
         ImGui::TextUnformatted("Collection Trends");
         ImGui::Separator();
         ImGui::BulletText("Ctrl+/  : Open via 'Show Collection Trends'");
-        ImGui::BulletText("        : Ranks watches by days worn this year (from Journal)");
-        ImGui::BulletText("Click a bar to select that watch in the collection");
+        ImGui::BulletText("View    : Switch between Most Worn and Case Size trends");
+        ImGui::BulletText("Year    : +/- or 'This Year' to change the trend year");
+        ImGui::BulletText("Click a bar/point to select that watch in the collection");
         ImGui::BulletText("Esc     : Close window");
+        ImGui::Spacing();
+
+        ImGui::TextUnformatted("Market Trends");
+        ImGui::Separator();
+        ImGui::BulletText("Ctrl+/  : Open via 'Show Market Trends'");
+        ImGui::BulletText("Track retail/market price by date and source (eBay, Chrono24, etc.)");
+        ImGui::BulletText("Range   : Set From/To year (defaults to current year), or 'This Year'");
+        ImGui::BulletText("j/k, Up/Down : Select previous / next price entry");
+        ImGui::BulletText("Enter / e    : Edit selected price entry");
+        ImGui::BulletText("x / Del      : Delete selected price entry");
+        ImGui::BulletText("Ctrl+Enter   : Save price form");
+        ImGui::BulletText("Esc          : Close price form / window");
         ImGui::Spacing();
 
         ImGui::TextUnformatted("Themes");
@@ -2243,7 +2845,8 @@ static void DrawJournalWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(980, 640), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Journal");
     if (ImGui::Begin("Journal", &app.showJournal)) {
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
+        SetFocusedPanel(app, "Journal");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showJournal = false;
         }
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
@@ -2420,11 +3023,18 @@ struct TrendWatchRow {
     int months[12] = {};
 };
 
-static void DrawCollectionTrendsWindow(AppState& app) {
-    if (!app.showCollectionTrends) return;
-    std::time_t now = std::time(nullptr);
-    std::tm* nowTm = std::localtime(&now);
-    int year = nowTm->tm_year + 1900;
+static std::string CaseSizeBucket(const std::string& caseSize) {
+    double mm = 0.0;
+    if (!ParseCaseSizeMm(caseSize, mm)) return "Unspecified";
+    if (mm < 36.0) return "<36mm";
+    if (mm < 38.0) return "36-37mm";
+    if (mm < 40.0) return "38-39mm";
+    if (mm < 42.0) return "40-41mm";
+    if (mm < 44.0) return "42-43mm";
+    return "44mm+";
+}
+
+static void DrawTrendsMostWorn(AppState& app, int year) {
     std::string prefix = std::to_string(year) + "-";
     std::vector<TrendWatchRow> rows(app.watches.size());
     for (size_t i = 0; i < app.watches.size(); ++i) rows[i].watchIndex = (int)i;
@@ -2433,6 +3043,7 @@ static void DrawCollectionTrendsWindow(AppState& app) {
     for (const auto& e : app.journal) {
         if (!IsValidDateKey(e.date) || e.date.compare(0, 5, prefix) != 0) continue;
         int month = std::atoi(e.date.substr(5, 2).c_str());
+        if (month < 1 || month > 12) continue;
         std::vector<std::string> seen;
         for (const auto& wid : e.watchIds) {
             if (std::find(seen.begin(), seen.end(), wid) != seen.end()) continue;
@@ -2467,132 +3078,361 @@ static void DrawCollectionTrendsWindow(AppState& app) {
     ImU32 borderU32 = ImGui::ColorConvertFloat4ToU32(AlphaColor(t.border, 0.7f));
     ImU32 textU32 = ImGui::ColorConvertFloat4ToU32(t.text);
 
+    ImGui::TextDisabled("(%d wear-days logged, %d worn, %d unworn)",
+                        totalDays, (int)order.size(), (int)app.watches.size() - (int)order.size());
+    ImGui::Separator();
+
+    ImGui::BeginChild("##trendsbars", ImVec2(-330, 0), true);
+    ImGui::TextUnformatted("Most Worn Watches");
+    ImGui::Separator();
+    if (order.empty()) {
+        ImGui::TextDisabled("No wear days logged for %d yet.", year);
+        ImGui::TextDisabled("Open the Journal to mark which watches you wore.");
+    } else {
+        float labelW = 210.0f, countW = 88.0f;
+        for (int i : order) {
+            const TrendWatchRow& r = rows[i];
+            std::string label = WatchLabel(app.watches[i]);
+            ImVec2 pos = ImGui::GetCursorScreenPos();
+            float w = ImGui::GetContentRegionAvail().x;
+            float barArea = std::max(40.0f, w - labelW - countW);
+            float barW = barArea * (float)r.days / (float)maxDays;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->PushClipRect(ImVec2(pos.x, pos.y), ImVec2(pos.x + labelW - 4, pos.y + 24), true);
+            dl->AddText(ImVec2(pos.x, pos.y + 3), textU32, label.c_str());
+            dl->PopClipRect();
+            dl->AddRectFilled(ImVec2(pos.x + labelW, pos.y + 2),
+                              ImVec2(pos.x + labelW + barW, pos.y + 20), accentU32);
+            dl->AddRect(ImVec2(pos.x + labelW, pos.y + 2),
+                        ImVec2(pos.x + labelW + barArea, pos.y + 20), borderU32);
+            char countBuf[64];
+            snprintf(countBuf, sizeof(countBuf), "%d  (%d%%)", r.days, (int)(100.0 * r.days / (totalDays > 0 ? totalDays : 1)));
+            dl->AddText(ImVec2(pos.x + labelW + barArea + 6, pos.y + 3), textU32, countBuf);
+            ImGui::PushID(i);
+            ImGui::InvisibleButton("##trendbar", ImVec2(w, 24.0f));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s: %d day(s) worn in %d", label.c_str(), r.days, year);
+            if (ImGui::IsItemClicked()) {
+                app.selectedIndex = i;
+                SetStatus(app, "Selected " + label);
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("##trendsmonthly", ImVec2(0, 0), true);
+    ImGui::TextUnformatted("Wear Days by Month");
+    ImGui::Separator();
+    {
+        float w = ImGui::GetContentRegionAvail().x;
+        float chartH = 150.0f;
+        ImVec2 pos = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(w, chartH));
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + chartH), frameU32);
+        float slot = (w - 16.0f) / 12.0f;
+        float barW = slot * 0.62f;
+        for (int m = 0; m < 12; ++m) {
+            float h = (chartH - 28.0f) * (float)monthlyTotals[m] / (float)maxMonth;
+            ImVec2 a(pos.x + 8 + m * slot + (slot - barW) * 0.5f, pos.y + chartH - 20.0f - h);
+            ImVec2 b(a.x + barW, pos.y + chartH - 20.0f);
+            if (h > 0.0f) dl->AddRectFilled(a, b, accentU32);
+            dl->AddText(ImVec2(a.x, pos.y + chartH - 16.0f), textU32, mLabels[m]);
+            ImGui::PushID(m);
+            ImGui::SetCursorScreenPos(ImVec2(pos.x + 8 + m * slot, pos.y));
+            ImGui::InvisibleButton("##trendmonth", ImVec2(slot, chartH));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s %d: %d wear-day(s)", mLabels[m], year, monthlyTotals[m]);
+            ImGui::PopID();
+        }
+        ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + chartH + 8.0f));
+    }
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Monthly Breakdown (Top 8)");
+    ImGui::Separator();
+    if (!order.empty()) {
+        int maxCell = 1;
+        int n = std::min(8, (int)order.size());
+        for (int k = 0; k < n; ++k)
+            for (int m = 0; m < 12; ++m) maxCell = std::max(maxCell, rows[order[k]].months[m]);
+        float w = ImGui::GetContentRegionAvail().x;
+        float labelW = 130.0f;
+        float cellW = std::max(12.0f, (w - labelW) / 12.0f);
+        float cellH = 22.0f;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 hdr = ImGui::GetCursorScreenPos();
+        for (int m = 0; m < 12; ++m)
+            dl->AddText(ImVec2(hdr.x + labelW + m * cellW + 4, hdr.y + 2), textU32, mLabels[m]);
+        ImGui::Dummy(ImVec2(w, 18.0f + (float)n * (cellH + 2.0f)));
+        for (int k = 0; k < n; ++k) {
+            const TrendWatchRow& r = rows[order[k]];
+            std::string label = WatchLabel(app.watches[order[k]]);
+            ImVec2 rowPos(hdr.x, hdr.y + 18.0f + k * (cellH + 2.0f));
+            dl->PushClipRect(ImVec2(rowPos.x, rowPos.y), ImVec2(rowPos.x + labelW - 4, rowPos.y + cellH), true);
+            dl->AddText(ImVec2(rowPos.x, rowPos.y + 3), textU32, label.c_str());
+            dl->PopClipRect();
+            for (int m = 0; m < 12; ++m) {
+                float intensity = (float)r.months[m] / (float)maxCell;
+                ImVec4 col = MixColor(t.frame, t.accent, 0.12f + 0.88f * intensity);
+                ImVec2 a(rowPos.x + labelW + m * cellW + 1, rowPos.y + 1);
+                ImVec2 b(rowPos.x + labelW + (m + 1) * cellW - 1, rowPos.y + cellH - 1);
+                dl->AddRectFilled(a, b, ImGui::ColorConvertFloat4ToU32(col));
+                dl->AddRect(a, b, borderU32);
+                if (r.months[m] > 0) {
+                    char num[16];
+                    snprintf(num, sizeof(num), "%d", r.months[m]);
+                    dl->AddText(ImVec2(a.x + 4, rowPos.y + 3), textU32, num);
+                }
+                ImGui::PushID(k * 12 + m);
+                ImGui::SetCursorScreenPos(ImVec2(a.x - 1, rowPos.y));
+                ImGui::InvisibleButton("##trendcell", ImVec2(cellW, cellH));
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("%s - %s %d: %d day(s)", label.c_str(), mLabels[m], year, r.months[m]);
+                ImGui::PopID();
+            }
+        }
+    }
+    ImGui::EndChild();
+}
+
+static void DrawTrendsCaseSize(AppState& app, int year) {
+    struct Bucket { std::string name; int count = 0; int wornDays = 0; std::vector<int> watchIndices; };
+    std::vector<Bucket> buckets;
+    auto getBucket = [&](const std::string& name) -> Bucket& {
+        for (auto& b : buckets) if (b.name == name) return b;
+        buckets.push_back({name, 0, 0, {}});
+        return buckets.back();
+    };
+    // fixed order
+    const char* orderNames[] = { "<36mm", "36-37mm", "38-39mm", "40-41mm", "42-43mm", "44mm+", "Unspecified" };
+    for (const char* n : orderNames) getBucket(n);
+
+    // count watches per bucket
+    for (int i = 0; i < (int)app.watches.size(); ++i) {
+        std::string b = CaseSizeBucket(app.watches[i].caseSize);
+        Bucket& bk = getBucket(b);
+        bk.count++;
+        bk.watchIndices.push_back(i);
+    }
+
+    // wear days per bucket for selected year
+    std::string prefix = std::to_string(year) + "-";
+    for (const auto& e : app.journal) {
+        if (!IsValidDateKey(e.date) || e.date.compare(0, 5, prefix) != 0) continue;
+        std::vector<std::string> seen;
+        for (const auto& wid : e.watchIds) {
+            if (std::find(seen.begin(), seen.end(), wid) != seen.end()) continue;
+            seen.push_back(wid);
+            for (size_t i = 0; i < app.watches.size(); ++i) {
+                if (app.watches[i].id == wid) {
+                    std::string b = CaseSizeBucket(app.watches[i].caseSize);
+                    getBucket(b).wornDays++;
+                    break;
+                }
+            }
+        }
+    }
+
+    // reorder buckets to fixed order and drop empty unspecified at end if empty
+    std::vector<Bucket> ordered;
+    for (const char* n : orderNames) {
+        for (auto& b : buckets) if (b.name == n) { ordered.push_back(b); break; }
+    }
+    if (!ordered.empty() && ordered.back().name == "Unspecified" && ordered.back().count == 0 && ordered.back().wornDays == 0)
+        ordered.pop_back();
+
+    int maxCount = 1, maxWorn = 1, total = 0, totalWorn = 0;
+    for (auto& b : ordered) { maxCount = std::max(maxCount, b.count); maxWorn = std::max(maxWorn, b.wornDays); total += b.count; totalWorn += b.wornDays; }
+
+    const ThemeDef& t = kThemes[app.activeTheme];
+    ImU32 accentU32 = ImGui::ColorConvertFloat4ToU32(t.accent);
+    ImU32 accent2U32 = ImGui::ColorConvertFloat4ToU32(MixColor(t.accent, t.text, 0.35f));
+    ImU32 frameU32 = ImGui::ColorConvertFloat4ToU32(t.frame);
+    ImU32 borderU32 = ImGui::ColorConvertFloat4ToU32(AlphaColor(t.border, 0.7f));
+    ImU32 textU32 = ImGui::ColorConvertFloat4ToU32(t.text);
+    ImU32 textDimU32 = ImGui::ColorConvertFloat4ToU32(MixColor(t.text, t.bg, 0.45f));
+
+    ImGui::TextDisabled("Collection size distribution + wear preference by case size (%d)", year);
+    ImGui::Separator();
+
+    ImGui::BeginChild("##casesizeleft", ImVec2(-330, 0), true);
+    ImGui::TextUnformatted("Case Size in Collection");
+    ImGui::Separator();
+    if (total == 0) {
+        ImGui::TextDisabled("No watches in collection.");
+    } else {
+        float labelW = 90.0f, countW = 80.0f;
+        for (size_t bi = 0; bi < ordered.size(); ++bi) {
+            auto& b = ordered[bi];
+            ImVec2 pos = ImGui::GetCursorScreenPos();
+            float w = ImGui::GetContentRegionAvail().x;
+            float barArea = std::max(40.0f, w - labelW - countW);
+            float barW = barArea * (float)b.count / (float)maxCount;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddText(ImVec2(pos.x, pos.y + 3), textU32, b.name.c_str());
+            dl->AddRectFilled(ImVec2(pos.x + labelW, pos.y + 2), ImVec2(pos.x + labelW + barW, pos.y + 20), accentU32);
+            dl->AddRect(ImVec2(pos.x + labelW, pos.y + 2), ImVec2(pos.x + labelW + barArea, pos.y + 20), borderU32);
+            char buf[64]; snprintf(buf, sizeof(buf), "%d  (%d%%)", b.count, (int)(100.0 * b.count / total));
+            dl->AddText(ImVec2(pos.x + labelW + barArea + 6, pos.y + 3), textU32, buf);
+            ImGui::PushID((int)bi);
+            ImGui::InvisibleButton("##csbar", ImVec2(w, 24.0f));
+            if (ImGui::IsItemHovered()) {
+                ImGui::BeginTooltip();
+                ImGui::Text("%s: %d watch(es)", b.name.c_str(), b.count);
+                for (int wi : b.watchIndices) ImGui::BulletText("%s", WatchLabel(app.watches[wi]).c_str());
+                ImGui::EndTooltip();
+            }
+            if (ImGui::IsItemClicked() && !b.watchIndices.empty()) {
+                app.selectedIndex = b.watchIndices[0];
+                SetStatus(app, "Selected " + WatchLabel(app.watches[app.selectedIndex]));
+            }
+            ImGui::PopID();
+        }
+    }
+
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Wear Days by Case Size");
+    ImGui::Separator();
+    if (totalWorn == 0) {
+        ImGui::TextDisabled("No wear data for %d.", year);
+    } else {
+        float labelW = 90.0f, countW = 80.0f;
+        for (size_t bi = 0; bi < ordered.size(); ++bi) {
+            auto& b = ordered[bi];
+            ImVec2 pos = ImGui::GetCursorScreenPos();
+            float w = ImGui::GetContentRegionAvail().x;
+            float barArea = std::max(40.0f, w - labelW - countW);
+            float barW = barArea * (float)b.wornDays / (float)maxWorn;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddText(ImVec2(pos.x, pos.y + 3), textU32, b.name.c_str());
+            dl->AddRectFilled(ImVec2(pos.x + labelW, pos.y + 2), ImVec2(pos.x + labelW + barW, pos.y + 20), accent2U32);
+            dl->AddRect(ImVec2(pos.x + labelW, pos.y + 2), ImVec2(pos.x + labelW + barArea, pos.y + 20), borderU32);
+            char buf[64]; snprintf(buf, sizeof(buf), "%d  (%d%%)", b.wornDays, (int)(100.0 * b.wornDays / totalWorn));
+            dl->AddText(ImVec2(pos.x + labelW + barArea + 6, pos.y + 3), textU32, buf);
+            ImGui::PushID((int)bi + 100);
+            ImGui::InvisibleButton("##cswbar", ImVec2(w, 24.0f));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s: %d wear-day(s) in %d", b.name.c_str(), b.wornDays, year);
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+
+    ImGui::SameLine();
+    ImGui::BeginChild("##casesizeright", ImVec2(0, 0), true);
+    ImGui::TextUnformatted("Size vs. Wear (Collection)");
+    ImGui::Separator();
+    // Simple scatter-like chart: x = case size, y = wear days (this year), one point per watch with known size
+    struct Pt { float mm; float days; int idx; };
+    std::vector<Pt> pts;
+    for (int i = 0; i < (int)app.watches.size(); ++i) {
+        double mm = 0.0;
+        if (!ParseCaseSizeMm(app.watches[i].caseSize, mm)) continue;
+        int days = 0;
+        for (const auto& e : app.journal) {
+            if (!IsValidDateKey(e.date) || e.date.compare(0, 5, prefix) != 0) continue;
+            if (std::find(e.watchIds.begin(), e.watchIds.end(), app.watches[i].id) != e.watchIds.end()) days++;
+        }
+        pts.push_back({(float)mm, (float)days, i});
+    }
+    if (pts.empty()) {
+        ImGui::TextDisabled("No watches with a numeric case size.");
+        ImGui::TextDisabled("Set Case Size (e.g. 40mm) to see this chart.");
+    } else {
+        float minMm = pts[0].mm, maxMm = pts[0].mm, maxDaysF = 1.0f;
+        for (auto& p : pts) { minMm = std::min(minMm, p.mm); maxMm = std::max(maxMm, p.mm); maxDaysF = std::max(maxDaysF, p.days); }
+        if (maxMm - minMm < 1.0f) { minMm -= 1.0f; maxMm += 1.0f; }
+        minMm = std::floor(minMm - 1.0f); maxMm = std::ceil(maxMm + 1.0f);
+        maxDaysF = std::ceil(maxDaysF + 1.0f);
+
+        float w = ImGui::GetContentRegionAvail().x;
+        float h = 220.0f;
+        ImVec2 pos = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(w, h + 30.0f));
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImVec2 p0(pos.x + 38, pos.y + 10);
+        ImVec2 p1(pos.x + w - 10, pos.y + h - 20);
+        dl->AddRectFilled(p0, p1, frameU32);
+        dl->AddRect(p0, p1, borderU32);
+        // y grid
+        for (int g = 0; g <= 4; ++g) {
+            float tval = (maxDaysF * g / 4.0f);
+            float y = p1.y - (p1.y - p0.y) * (tval / maxDaysF);
+            dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), borderU32);
+            char lab[32]; snprintf(lab, sizeof(lab), "%d", (int)std::round(tval));
+            dl->AddText(ImVec2(pos.x + 4, y - 6), textDimU32, lab);
+        }
+        // x labels
+        for (int g = 0; g <= 4; ++g) {
+            float mm = minMm + (maxMm - minMm) * g / 4.0f;
+            float x = p0.x + (p1.x - p0.x) * ((mm - minMm) / (maxMm - minMm));
+            dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), borderU32);
+            char lab[32]; snprintf(lab, sizeof(lab), "%.0f", mm);
+            dl->AddText(ImVec2(x - 8, p1.y + 4), textDimU32, lab);
+        }
+        dl->AddText(ImVec2((p0.x + p1.x) * 0.5f - 30, p1.y + 16), textDimU32, "Case size (mm)");
+        // points
+        for (size_t pi = 0; pi < pts.size(); ++pi) {
+            auto& p = pts[pi];
+            float x = p0.x + (p1.x - p0.x) * ((p.mm - minMm) / (maxMm - minMm));
+            float y = p1.y - (p1.y - p0.y) * (p.days / maxDaysF);
+            dl->AddCircleFilled(ImVec2(x, y), 5.0f, accentU32);
+            dl->AddCircle(ImVec2(x, y), 5.0f, borderU32);
+            ImGui::SetCursorScreenPos(ImVec2(x - 6, y - 6));
+            ImGui::PushID((int)pi + 1000);
+            ImGui::InvisibleButton("##pt", ImVec2(12, 12));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s\n%.1fmm, %d wear-day(s) in %d", WatchLabel(app.watches[p.idx]).c_str(), p.mm, (int)p.days, year);
+            if (ImGui::IsItemClicked()) {
+                app.selectedIndex = p.idx;
+                SetStatus(app, "Selected " + WatchLabel(app.watches[p.idx]));
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+}
+
+static void DrawCollectionTrendsWindow(AppState& app) {
+    if (!app.showCollectionTrends) return;
+    std::time_t now = std::time(nullptr);
+    std::tm* nowTm = std::localtime(&now);
+    int currentYear = nowTm->tm_year + 1900;
+    if (app.trendYear == 0) app.trendYear = currentYear;
+    if (app.trendYear < 2000) app.trendYear = 2000;
+    if (app.trendYear > currentYear + 1) app.trendYear = currentYear + 1;
+
+    const ThemeDef& t = kThemes[app.activeTheme];
+    (void)t;
+
     ImGui::SetNextWindowSize(ImVec2(1020, 700), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Collection Trends");
     if (ImGui::Begin("Collection Trends", &app.showCollectionTrends)) {
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        SetFocusedPanel(app, "CollectionTrends");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showCollectionTrends = false;
         }
-        ImGui::Text("Wear trends for %d", year);
+
+        ImGui::TextUnformatted("Collection Trends");
         ImGui::SameLine();
-        ImGui::TextDisabled("(%d wear-days logged, %d worn, %d unworn)",
-                            totalDays, (int)order.size(), (int)app.watches.size() - (int)order.size());
+        ImGui::SetNextItemWidth(160);
+        const char* views[] = { "Most Worn", "Case Size" };
+        ImGui::Combo("##trendview", &app.trendView, views, IM_ARRAYSIZE(views));
+        ImGui::SameLine();
+        if (ImGui::Button("-##yr")) app.trendYear--;
+        ImGui::SameLine();
+        ImGui::Text("%d", app.trendYear);
+        ImGui::SameLine();
+        if (ImGui::Button("+##yr")) app.trendYear++;
+        ImGui::SameLine();
+        if (ImGui::Button("This Year")) app.trendYear = currentYear;
+        ImGui::SameLine();
+        ImGui::TextDisabled("(based on Journal wear logs; 'Style' can be added later)");
         ImGui::Separator();
 
-        ImGui::BeginChild("##trendsbars", ImVec2(-330, 0), true);
-        ImGui::TextUnformatted("Most Worn Watches");
-        ImGui::Separator();
-        if (order.empty()) {
-            ImGui::TextDisabled("No wear days logged for %d yet.", year);
-            ImGui::TextDisabled("Open the Journal to mark which watches you wore.");
-        } else {
-            float labelW = 210.0f, countW = 88.0f;
-            for (int i : order) {
-                const TrendWatchRow& r = rows[i];
-                std::string label = WatchLabel(app.watches[i]);
-                ImVec2 pos = ImGui::GetCursorScreenPos();
-                float w = ImGui::GetContentRegionAvail().x;
-                float barArea = std::max(40.0f, w - labelW - countW);
-                float barW = barArea * (float)r.days / (float)maxDays;
-                ImDrawList* dl = ImGui::GetWindowDrawList();
-                dl->PushClipRect(ImVec2(pos.x, pos.y), ImVec2(pos.x + labelW - 4, pos.y + 24), true);
-                dl->AddText(ImVec2(pos.x, pos.y + 3), textU32, label.c_str());
-                dl->PopClipRect();
-                dl->AddRectFilled(ImVec2(pos.x + labelW, pos.y + 2),
-                                  ImVec2(pos.x + labelW + barW, pos.y + 20), accentU32);
-                dl->AddRect(ImVec2(pos.x + labelW, pos.y + 2),
-                            ImVec2(pos.x + labelW + barArea, pos.y + 20), borderU32);
-                char countBuf[64];
-                snprintf(countBuf, sizeof(countBuf), "%d  (%d%%)", r.days, (int)(100.0 * r.days / totalDays));
-                dl->AddText(ImVec2(pos.x + labelW + barArea + 6, pos.y + 3), textU32, countBuf);
-                ImGui::PushID(i);
-                ImGui::InvisibleButton("##trendbar", ImVec2(w, 24.0f));
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s: %d day(s) worn in %d", label.c_str(), r.days, year);
-                if (ImGui::IsItemClicked()) {
-                    app.selectedIndex = i;
-                    SetStatus(app, "Selected " + label);
-                }
-                ImGui::PopID();
-            }
-        }
-        ImGui::EndChild();
-        ImGui::SameLine();
-        ImGui::BeginChild("##trendsmonthly", ImVec2(0, 0), true);
-        ImGui::TextUnformatted("Wear Days by Month");
-        ImGui::Separator();
-        {
-            float w = ImGui::GetContentRegionAvail().x;
-            float chartH = 150.0f;
-            ImVec2 pos = ImGui::GetCursorScreenPos();
-            ImGui::Dummy(ImVec2(w, chartH));
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + chartH), frameU32);
-            float slot = (w - 16.0f) / 12.0f;
-            float barW = slot * 0.62f;
-            for (int m = 0; m < 12; ++m) {
-                float h = (chartH - 28.0f) * (float)monthlyTotals[m] / (float)maxMonth;
-                ImVec2 a(pos.x + 8 + m * slot + (slot - barW) * 0.5f, pos.y + chartH - 20.0f - h);
-                ImVec2 b(a.x + barW, pos.y + chartH - 20.0f);
-                if (h > 0.0f) dl->AddRectFilled(a, b, accentU32);
-                dl->AddText(ImVec2(a.x, pos.y + chartH - 16.0f), textU32, mLabels[m]);
-                ImGui::PushID(m);
-                ImGui::SetCursorScreenPos(ImVec2(pos.x + 8 + m * slot, pos.y));
-                ImGui::InvisibleButton("##trendmonth", ImVec2(slot, chartH));
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s %d: %d wear-day(s)", mLabels[m], year, monthlyTotals[m]);
-                ImGui::PopID();
-            }
-            ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + chartH + 8.0f));
-        }
-        ImGui::Spacing();
-        ImGui::TextUnformatted("Monthly Breakdown (Top 8)");
-        ImGui::Separator();
-        if (!order.empty()) {
-            int maxCell = 1;
-            int n = std::min(8, (int)order.size());
-            for (int k = 0; k < n; ++k)
-                for (int m = 0; m < 12; ++m) maxCell = std::max(maxCell, rows[order[k]].months[m]);
-            float w = ImGui::GetContentRegionAvail().x;
-            float labelW = 130.0f;
-            float cellW = std::max(12.0f, (w - labelW) / 12.0f);
-            float cellH = 22.0f;
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            ImVec2 hdr = ImGui::GetCursorScreenPos();
-            for (int m = 0; m < 12; ++m)
-                dl->AddText(ImVec2(hdr.x + labelW + m * cellW + 4, hdr.y + 2), textU32, mLabels[m]);
-            ImGui::Dummy(ImVec2(w, 18.0f + (float)n * (cellH + 2.0f)));
-            for (int k = 0; k < n; ++k) {
-                const TrendWatchRow& r = rows[order[k]];
-                int wi = order[k];
-                std::string label = WatchLabel(app.watches[wi]);
-                ImVec2 rowPos(hdr.x, hdr.y + 18.0f + k * (cellH + 2.0f));
-                dl->PushClipRect(ImVec2(rowPos.x, rowPos.y), ImVec2(rowPos.x + labelW - 4, rowPos.y + cellH), true);
-                dl->AddText(ImVec2(rowPos.x, rowPos.y + 3), textU32, label.c_str());
-                dl->PopClipRect();
-                for (int m = 0; m < 12; ++m) {
-                    float intensity = (float)r.months[m] / (float)maxCell;
-                    ImVec4 col = MixColor(t.frame, t.accent, 0.12f + 0.88f * intensity);
-                    ImVec2 a(rowPos.x + labelW + m * cellW + 1, rowPos.y + 1);
-                    ImVec2 b(rowPos.x + labelW + (m + 1) * cellW - 1, rowPos.y + cellH - 1);
-                    dl->AddRectFilled(a, b, ImGui::ColorConvertFloat4ToU32(col));
-                    dl->AddRect(a, b, borderU32);
-                    if (r.months[m] > 0) {
-                        char num[16];
-                        snprintf(num, sizeof(num), "%d", r.months[m]);
-                        dl->AddText(ImVec2(a.x + 4, rowPos.y + 3), textU32, num);
-                    }
-                    ImGui::PushID(k * 12 + m);
-                    ImGui::SetCursorScreenPos(ImVec2(a.x - 1, rowPos.y));
-                    ImGui::InvisibleButton("##trendcell", ImVec2(cellW, cellH));
-                    if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("%s - %s %d: %d day(s)", label.c_str(), mLabels[m], year, r.months[m]);
-                    ImGui::PopID();
-                }
-            }
-        }
-        ImGui::EndChild();
+        if (app.trendView == 0) DrawTrendsMostWorn(app, app.trendYear);
+        else DrawTrendsCaseSize(app, app.trendYear);
     }
     ImGui::End();
 }
@@ -2693,6 +3533,7 @@ int main() {
         DrawJournalWindow(app);
         DrawWatchDatabaseWindow(app);
         DrawCollectionTrendsWindow(app);
+        DrawMarketTrendsWindow(app);
         DrawMovementHealthWindow(app);
         DrawCommandPalette(app, requestQuit);
         DrawKeybindingsWindow(app);
