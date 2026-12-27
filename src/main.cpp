@@ -233,6 +233,11 @@ static void RequestFocus(AppState& app, const char* windowId) {
     app.focusWindow = windowId;
 }
 
+static void SetFocusedPanel(AppState& app, const char* name) {
+    if (!app.showCommandPalette && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+        app.focusedPanel = name;
+}
+
 static void ApplyPendingFocus(AppState& app, const char* windowId) {
     if (app.showCommandPalette) return;
     if (app.focusWindow == windowId) {
@@ -1286,6 +1291,7 @@ static void DrawMovementReadingForm(AppState& app) {
     ApplyPendingFocus(app, "Movement Health Reading");
     const char* title = app.editingReading ? "Edit Reading###MHReading" : "Add Reading###MHReading";
     if (ImGui::Begin(title, &app.showMovementReadingForm)) {
+        SetFocusedPanel(app, "MovementReadingForm");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 app.showMovementReadingForm = false;
@@ -1356,6 +1362,7 @@ static void DrawMovementHealthWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(1020, 680), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Movement Health");
     if (ImGui::Begin("Movement Health", &app.showMovementHealth)) {
+        SetFocusedPanel(app, "MovementHealth");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showMovementHealth = false;
@@ -1441,10 +1448,25 @@ static void DrawMovementHealthWindow(AppState& app) {
     DrawMovementReadingForm(app);
 }
 
+enum class CommandScope {
+    Global,
+    Collection,
+    AddWatch,
+    Journal,
+    WatchDatabase,
+    CollectionTrends,
+    MarketTrends,
+    MovementHealth,
+    Themes,
+    Keybindings,
+    FileDialog
+};
+
 struct CommandItem {
     std::string name;
     std::string hint;
     void (*action)(AppState&);
+    CommandScope scope = CommandScope::Global;
     std::string payload = {};
 };
 
@@ -1690,45 +1712,45 @@ static void CmdMarketTrendsFormNextWatch(AppState& app) {
     RequestFocus(app, "Market Price Entry");
 }
 static const CommandItem kCommands[] = {
-    { "Add Watch",              "Create a new watch entry",          CmdAddWatch },
-    { "Edit Watch",             "Edit the selected watch",           CmdEditWatch },
-    { "Delete Watch",           "Delete the selected watch",         CmdDeleteWatch },
-    { "Save Watch Form",        "Submit Add/Edit Watch form",        CmdSubmitWatchForm },
-    { "Browse for Image",       "Open image file picker",            CmdBrowseImage },
-    { "Show Collection",        "Open the collection window",        CmdShowCollection },
-    { "Show Journal",           "Open wear journal / calendar",      CmdShowJournal },
-    { "Journal: Previous Month","Go back one month",                 CmdJournalPrevMonth },
-    { "Journal: Next Month",    "Go forward one month",              CmdJournalNextMonth },
-    { "Journal: Today",         "Jump to today",                     CmdJournalToday },
-    { "Show Watch Database",    "Open editable watch data table",    CmdShowWatchDatabase },
-    { "Show Collection Trends", "Wear and case size trends",         CmdShowCollectionTrends },
-    { "Show Market Trends",     "Track retail/market prices over time", CmdShowMarketTrends },
-    { "Market Trends: Add Price",           "Open price entry form",            CmdMarketTrendsAddPrice },
-    { "Market Trends: Submit Price",        "Save the price form",              CmdMarketTrendsSubmitPrice },
-    { "Market Trends: Cancel Price",        "Close the price form",             CmdMarketTrendsCancelPrice },
-    { "Market Trends: Edit Price",          "Edit the selected price entry",    CmdMarketTrendsEditPrice },
-    { "Market Trends: Delete Price",        "Delete the selected price entry",  CmdMarketTrendsDeletePrice },
-    { "Market Trends: Previous Watch",      "View previous watch's prices",     CmdMarketTrendsPrevWatch },
-    { "Market Trends: Next Watch",          "View next watch's prices",         CmdMarketTrendsNextWatch },
-    { "Market Trends: Previous Price",      "Select previous price entry",      CmdMarketTrendsPrevPrice },
-    { "Market Trends: Next Price",          "Select next price entry",          CmdMarketTrendsNextPrice },
-    { "Market Trends: Form Prev Watch",     "Choose previous watch in form",    CmdMarketTrendsFormPrevWatch },
-    { "Market Trends: Form Next Watch",     "Choose next watch in form",        CmdMarketTrendsFormNextWatch },
-    { "Show Movement Health",   "Open movement health graphs",       CmdShowMovementHealth },
-    { "Movement Health: Add Reading",       "Open reading entry form",         CmdMovementHealthAddReading },
-    { "Movement Health: Submit Reading",    "Save the reading form",           CmdMovementHealthSubmitReading },
-    { "Movement Health: Cancel Reading",    "Close the reading form",          CmdMovementHealthCancelReading },
-    { "Movement Health: Edit Reading",      "Edit the selected reading",       CmdMovementHealthEditReading },
-    { "Movement Health: Delete Reading",    "Delete the selected reading",     CmdMovementHealthDeleteReading },
-    { "Movement Health: Previous Watch",    "View previous watch's readings",  CmdMovementHealthPrevWatch },
-    { "Movement Health: Next Watch",        "View next watch's readings",      CmdMovementHealthNextWatch },
-    { "Movement Health: Previous Reading",  "Select previous reading",         CmdMovementHealthPrevReading },
-    { "Movement Health: Next Reading",      "Select next reading",             CmdMovementHealthNextReading },
-    { "Movement Health: Form Prev Watch",   "Choose previous watch in form",   CmdMovementHealthFormPrevWatch },
-    { "Movement Health: Form Next Watch",   "Choose next watch in form",       CmdMovementHealthFormNextWatch },
-    { "Save Collection",        "Save data to disk",                 CmdSave },
-    { "Keybindings",            "Show keyboard shortcuts",           CmdShowKeybindings },
-    { "Themes",                 "Pick a color theme",                CmdShowThemes },
+    { "Add Watch",              "Create a new watch entry",          CmdAddWatch,                 CommandScope::Global },
+    { "Edit Watch",             "Edit the selected watch",           CmdEditWatch,                CommandScope::Collection },
+    { "Delete Watch",           "Delete the selected watch",         CmdDeleteWatch,              CommandScope::Collection },
+    { "Save Watch Form",        "Submit Add/Edit Watch form",        CmdSubmitWatchForm,          CommandScope::AddWatch },
+    { "Browse for Image",       "Open image file picker",            CmdBrowseImage,              CommandScope::AddWatch },
+    { "Show Collection",        "Open the collection window",        CmdShowCollection,           CommandScope::Global },
+    { "Show Journal",           "Open wear journal / calendar",      CmdShowJournal,              CommandScope::Global },
+    { "Journal: Previous Month","Go back one month",                 CmdJournalPrevMonth,         CommandScope::Journal },
+    { "Journal: Next Month",    "Go forward one month",              CmdJournalNextMonth,         CommandScope::Journal },
+    { "Journal: Today",         "Jump to today",                     CmdJournalToday,             CommandScope::Journal },
+    { "Show Watch Database",    "Open editable watch data table",    CmdShowWatchDatabase,        CommandScope::Global },
+    { "Show Collection Trends", "Wear and case size trends",         CmdShowCollectionTrends,     CommandScope::Global },
+    { "Show Market Trends",     "Track retail/market prices over time", CmdShowMarketTrends,      CommandScope::Global },
+    { "Market Trends: Add Price",           "Open price entry form",            CmdMarketTrendsAddPrice,      CommandScope::MarketTrends },
+    { "Market Trends: Submit Price",        "Save the price form",              CmdMarketTrendsSubmitPrice,   CommandScope::MarketTrends },
+    { "Market Trends: Cancel Price",        "Close the price form",             CmdMarketTrendsCancelPrice,   CommandScope::MarketTrends },
+    { "Market Trends: Edit Price",          "Edit the selected price entry",    CmdMarketTrendsEditPrice,     CommandScope::MarketTrends },
+    { "Market Trends: Delete Price",        "Delete the selected price entry",  CmdMarketTrendsDeletePrice,   CommandScope::MarketTrends },
+    { "Market Trends: Previous Watch",      "View previous watch's prices",     CmdMarketTrendsPrevWatch,     CommandScope::MarketTrends },
+    { "Market Trends: Next Watch",          "View next watch's prices",         CmdMarketTrendsNextWatch,     CommandScope::MarketTrends },
+    { "Market Trends: Previous Price",      "Select previous price entry",      CmdMarketTrendsPrevPrice,     CommandScope::MarketTrends },
+    { "Market Trends: Next Price",          "Select next price entry",          CmdMarketTrendsNextPrice,     CommandScope::MarketTrends },
+    { "Market Trends: Form Prev Watch",     "Choose previous watch in form",    CmdMarketTrendsFormPrevWatch, CommandScope::MarketTrends },
+    { "Market Trends: Form Next Watch",     "Choose next watch in form",        CmdMarketTrendsFormNextWatch, CommandScope::MarketTrends },
+    { "Show Movement Health",   "Open movement health graphs",       CmdShowMovementHealth,       CommandScope::Global },
+    { "Movement Health: Add Reading",       "Open reading entry form",         CmdMovementHealthAddReading,      CommandScope::MovementHealth },
+    { "Movement Health: Submit Reading",    "Save the reading form",           CmdMovementHealthSubmitReading,   CommandScope::MovementHealth },
+    { "Movement Health: Cancel Reading",    "Close the reading form",          CmdMovementHealthCancelReading,   CommandScope::MovementHealth },
+    { "Movement Health: Edit Reading",      "Edit the selected reading",       CmdMovementHealthEditReading,     CommandScope::MovementHealth },
+    { "Movement Health: Delete Reading",    "Delete the selected reading",     CmdMovementHealthDeleteReading,   CommandScope::MovementHealth },
+    { "Movement Health: Previous Watch",    "View previous watch's readings",  CmdMovementHealthPrevWatch,     CommandScope::MovementHealth },
+    { "Movement Health: Next Watch",        "View next watch's readings",      CmdMovementHealthNextWatch,     CommandScope::MovementHealth },
+    { "Movement Health: Previous Reading",  "Select previous reading",         CmdMovementHealthPrevReading,   CommandScope::MovementHealth },
+    { "Movement Health: Next Reading",      "Select next reading",             CmdMovementHealthNextReading,   CommandScope::MovementHealth },
+    { "Movement Health: Form Prev Watch",   "Choose previous watch in form",   CmdMovementHealthFormPrevWatch, CommandScope::MovementHealth },
+    { "Movement Health: Form Next Watch",   "Choose next watch in form",       CmdMovementHealthFormNextWatch, CommandScope::MovementHealth },
+    { "Save Collection",        "Save data to disk",                 CmdSave,                     CommandScope::Global },
+    { "Keybindings",            "Show keyboard shortcuts",           CmdShowKeybindings,          CommandScope::Global },
+    { "Themes",                 "Pick a color theme",                CmdShowThemes,               CommandScope::Global },
 };
 static const int kCommandCount = (int)(sizeof(kCommands) / sizeof(kCommands[0]));
 
@@ -1739,6 +1761,7 @@ static void DrawFileDialog(AppState& app) {
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ApplyPendingFocus(app, "Select Image##filedialog");
     if (ImGui::Begin("Select Image##filedialog", &app.showFileDialog)) {
+        SetFocusedPanel(app, "FileDialog");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showFileDialog = false;
         }
@@ -1885,6 +1908,7 @@ static void DrawAddWatchWindow(AppState& app) {
     const char* title = app.editing ? "Edit Watch###AddWatch" : "Add Watch###AddWatch";
     ApplyPendingFocus(app, "AddWatch");
     if (ImGui::Begin(title, &app.showAddWatch)) {
+        SetFocusedPanel(app, "AddWatch");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !app.showFileDialog) {
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 app.showAddWatch = false;
@@ -1976,6 +2000,7 @@ static void DrawCollectionWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(900, 600), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Collection");
     if (ImGui::Begin("Collection", &app.showCollection)) {
+        SetFocusedPanel(app, "Collection");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showCollection = false;
         }
@@ -2160,6 +2185,7 @@ static void DrawWatchDatabaseWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(1280, 720), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Watch Database");
     if (ImGui::Begin("Watch Database", &app.showWatchDatabase)) {
+        SetFocusedPanel(app, "WatchDatabase");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showWatchDatabase = false;
@@ -2250,6 +2276,7 @@ static void DrawThemesWindow(AppState& app) {
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ApplyPendingFocus(app, "Themes");
     if (ImGui::Begin("Themes###themedialog", &app.showThemes)) {
+        SetFocusedPanel(app, "Themes");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
             if (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
                 app.themeSelection = (app.themeSelection + 1) % kThemeCount;
@@ -2332,6 +2359,7 @@ static void DrawMarketPriceForm(AppState& app) {
     ApplyPendingFocus(app, "Market Price Entry");
     const char* title = app.editingPriceEntry ? "Edit Price Entry###MarketPrice" : "Add Price Entry###MarketPrice";
     if (ImGui::Begin(title, &app.showMarketPriceForm)) {
+        SetFocusedPanel(app, "MarketPriceForm");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 app.showMarketPriceForm = false;
@@ -2411,6 +2439,7 @@ static void DrawMarketTrendsWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(1100, 720), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Market Trends");
     if (ImGui::Begin("Market Trends", &app.showMarketTrends)) {
+        SetFocusedPanel(app, "MarketTrends");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showMarketTrends = false;
@@ -2533,16 +2562,41 @@ static void DrawMarketTrendsWindow(AppState& app) {
     DrawMarketPriceForm(app);
 }
 
+static void CmdJumpCollection(AppState& app) { app.showCollection = true; RequestFocus(app, "Collection"); }
+static void CmdJumpAddWatch(AppState& app) { if (app.showAddWatch) RequestFocus(app, "AddWatch"); else { OpenAddWatch(app); } }
+static void CmdJumpJournal(AppState& app) { if (app.showJournal) RequestFocus(app, "Journal"); else CmdShowJournal(app); }
+static void CmdJumpWatchDatabase(AppState& app) { app.showWatchDatabase = true; RequestFocus(app, "Watch Database"); }
+static void CmdJumpCollectionTrends(AppState& app) { app.showCollectionTrends = true; RequestFocus(app, "Collection Trends"); }
+static void CmdJumpMarketTrends(AppState& app) { EnsureMarketWatch(app); app.showMarketTrends = true; RequestFocus(app, "Market Trends"); }
+static void CmdJumpMovementHealth(AppState& app) { EnsureMovementWatch(app); app.showMovementHealth = true; RequestFocus(app, "Movement Health"); }
+static void CmdJumpThemes(AppState& app) { if (app.showThemes) RequestFocus(app, "Themes"); else CmdShowThemes(app); }
+static void CmdJumpKeybindings(AppState& app) { app.showKeybindings = true; RequestFocus(app, "Keybindings"); }
+
+static bool CommandVisibleForFocus(const AppState& app, const CommandItem& c) {
+    const std::string& f = app.focusedPanel;
+    if (c.scope == CommandScope::Global) return true;
+    if (c.scope == CommandScope::Collection) return f == "Collection";
+    if (c.scope == CommandScope::AddWatch) return f == "AddWatch";
+    if (c.scope == CommandScope::Journal) return f == "Journal";
+    if (c.scope == CommandScope::WatchDatabase) return f == "WatchDatabase";
+    if (c.scope == CommandScope::CollectionTrends) return f == "CollectionTrends";
+    if (c.scope == CommandScope::MarketTrends) return f == "MarketTrends" || f == "MarketPriceForm";
+    if (c.scope == CommandScope::MovementHealth) return f == "MovementHealth" || f == "MovementReadingForm";
+    if (c.scope == CommandScope::Themes) return f == "Themes";
+    if (c.scope == CommandScope::Keybindings) return f == "Keybindings";
+    if (c.scope == CommandScope::FileDialog) return f == "FileDialog";
+    return false;
+}
+
 static void DrawCommandPalette(AppState& app, bool& requestQuit) {
     if (!app.showCommandPalette) return;
 
     ImGui::OpenPopup("Command Palette");
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.35f));
-    ImGui::SetNextWindowSize(ImVec2(520, 0));
+    ImGui::SetNextWindowSize(ImVec2(560, 0));
 
     if (ImGui::BeginPopupModal("Command Palette", &app.showCommandPalette, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
-        // Handle Escape key to close the palette
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showCommandPalette = false;
         }
@@ -2550,24 +2604,38 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(-1);
 
-        // build command list (static commands plus per-watch actions)
-        std::vector<CommandItem> commands(kCommands, kCommands + kCommandCount);
-        for (const auto& w : app.watches) {
-            std::string label = WatchLabel(w);
-            commands.push_back({ "Market Trends: View " + label, "Show price trend for " + label, CmdMarketTrendsViewWatch, w.id });
-            commands.push_back({ "Market Trends: Log for " + label, "Add a price entry for " + label, CmdMarketTrendsLogForWatch, w.id });
-            if (!IsMovementHealthWatch(w)) continue;
-            commands.push_back({ "Movement Health: View " + label, "Show readings and graph for " + label, CmdMovementHealthViewWatch, w.id });
-            commands.push_back({ "Movement Health: Log for " + label, "Add a reading for " + label, CmdMovementHealthLogForWatch, w.id });
+        std::vector<CommandItem> commands;
+        // Jump commands for visible tools
+        if (app.showCollection)      commands.push_back({ "Jump to Collection", "Focus the Collection window", CmdJumpCollection, CommandScope::Global });
+        if (app.showAddWatch)        commands.push_back({ "Jump to Add/Edit Watch", "Focus the watch form", CmdJumpAddWatch, CommandScope::Global });
+        if (app.showJournal)         commands.push_back({ "Jump to Journal", "Focus the Journal window", CmdJumpJournal, CommandScope::Global });
+        if (app.showWatchDatabase)   commands.push_back({ "Jump to Watch Database", "Focus the Watch Database", CmdJumpWatchDatabase, CommandScope::Global });
+        if (app.showCollectionTrends)commands.push_back({ "Jump to Collection Trends", "Focus Collection Trends", CmdJumpCollectionTrends, CommandScope::Global });
+        if (app.showMarketTrends)    commands.push_back({ "Jump to Market Trends", "Focus Market Trends", CmdJumpMarketTrends, CommandScope::Global });
+        if (app.showMovementHealth)  commands.push_back({ "Jump to Movement Health", "Focus Movement Health", CmdJumpMovementHealth, CommandScope::Global });
+        if (app.showThemes)          commands.push_back({ "Jump to Themes", "Focus Themes", CmdJumpThemes, CommandScope::Global });
+        if (app.showKeybindings)     commands.push_back({ "Jump to Keybindings", "Focus Keybindings", CmdJumpKeybindings, CommandScope::Global });
+
+        // Static commands filtered by focus scope (global always shown)
+        for (int i = 0; i < kCommandCount; ++i) {
+            if (CommandVisibleForFocus(app, kCommands[i])) commands.push_back(kCommands[i]);
         }
 
-        // build filtered list
+        // Per-watch actions (global-ish but useful; keep available)
+        for (const auto& w : app.watches) {
+            std::string label = WatchLabel(w);
+            commands.push_back({ "Market Trends: View " + label, "Show price trend for " + label, CmdMarketTrendsViewWatch, CommandScope::Global, w.id });
+            commands.push_back({ "Market Trends: Log for " + label, "Add a price entry for " + label, CmdMarketTrendsLogForWatch, CommandScope::Global, w.id });
+            if (!IsMovementHealthWatch(w)) continue;
+            commands.push_back({ "Movement Health: View " + label, "Show readings and graph for " + label, CmdMovementHealthViewWatch, CommandScope::Global, w.id });
+            commands.push_back({ "Movement Health: Log for " + label, "Add a reading for " + label, CmdMovementHealthLogForWatch, CommandScope::Global, w.id });
+        }
+
         std::vector<int> matches;
         for (int i = 0; i < (int)commands.size(); ++i) {
             if (ContainsCI(commands[i].name, app.commandQuery) || ContainsCI(commands[i].hint, app.commandQuery))
                 matches.push_back(i);
         }
-        // extra command: quit
         bool showQuit = ContainsCI("Quit", app.commandQuery) || ContainsCI("Exit application", app.commandQuery);
 
         if (app.commandSelection >= (int)matches.size() + (showQuit ? 1 : 0)) app.commandSelection = 0;
@@ -2584,7 +2652,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
         }
 
         ImGui::Separator();
-        ImGui::BeginChild("##cmdlist", ImVec2(0, 220), false);
+        ImGui::BeginChild("##cmdlist", ImVec2(0, 260), false);
         int idxShown = 0;
         for (int mi = 0; mi < (int)matches.size(); ++mi) {
             int ci = matches[mi];
@@ -2599,7 +2667,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
                 ImGui::CloseCurrentPopup();
             }
             if (selected) ImGui::SetItemDefaultFocus();
-            ImGui::SameLine(260);
+            ImGui::SameLine(300);
             ImGui::TextDisabled("%s", commands[ci].hint.c_str());
             idxShown++;
         }
@@ -2611,7 +2679,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
                 ImGui::CloseCurrentPopup();
             }
             if (selected) ImGui::SetItemDefaultFocus();
-            ImGui::SameLine(260);
+            ImGui::SameLine(300);
             ImGui::TextDisabled("Exit the application");
             idxShown++;
         }
@@ -2621,7 +2689,6 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
         ImGui::EndChild();
 
         if (submitted && total > 0) {
-            // execute selected
             if (app.commandSelection < (int)matches.size()) {
                 int ci = matches[app.commandSelection];
                 app.palettePayload = commands[ci].payload;
@@ -2635,10 +2702,9 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
             ImGui::CloseCurrentPopup();
         }
 
-        ImGui::TextDisabled("Up/Down to navigate, Enter to run, Esc to close");
+        ImGui::TextDisabled("Up/Down navigate, Enter run, Esc close. Context: %s", app.focusedPanel.empty() ? "none" : app.focusedPanel.c_str());
         ImGui::EndPopup();
     } else {
-        // popup closed externally
         app.commandQuery[0] = '\0';
         app.commandSelection = 0;
     }
@@ -2651,6 +2717,7 @@ static void DrawKeybindingsWindow(AppState& app) {
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ApplyPendingFocus(app, "Keybindings");
     if (ImGui::Begin("Keybindings", &app.showKeybindings)) {
+        SetFocusedPanel(app, "Keybindings");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showKeybindings = false;
         }
@@ -2778,6 +2845,7 @@ static void DrawJournalWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(980, 640), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Journal");
     if (ImGui::Begin("Journal", &app.showJournal)) {
+        SetFocusedPanel(app, "Journal");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showJournal = false;
         }
@@ -3340,6 +3408,7 @@ static void DrawCollectionTrendsWindow(AppState& app) {
     ImGui::SetNextWindowSize(ImVec2(1020, 700), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Collection Trends");
     if (ImGui::Begin("Collection Trends", &app.showCollectionTrends)) {
+        SetFocusedPanel(app, "CollectionTrends");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showCollectionTrends = false;

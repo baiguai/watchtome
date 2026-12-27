@@ -181,6 +181,7 @@ struct AppState {
 
     // keyboard focus helpers
     std::string focusWindow; // title ID to focus on next frame
+    std::string focusedPanel; // current panel context for command palette
     bool fileDialogFocusPath = false;
     bool fileDialogFocusList = false;
     bool journalFocusNotes = false;
