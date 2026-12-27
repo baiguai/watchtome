@@ -30,6 +30,7 @@ struct Watch {
     std::string model;
     std::string reference;
     std::string movement;
+    std::string caliber;
     std::string battery;
     std::string caseSize;
     std::string caseHeight;
@@ -61,6 +62,14 @@ struct MovementReading {
     double amplitude = 0.0;  // degrees
 };
 
+struct PriceEntry {
+    std::string id;
+    std::string watchId;
+    std::string date; // YYYY-MM-DD
+    double price = 0.0;
+    std::string source;
+};
+
 struct AppState {
     fs::path exeDir;
     fs::path dataDir;
@@ -72,6 +81,7 @@ struct AppState {
     std::vector<Watch> watches;
     std::vector<JournalEntry> journal;
     std::vector<MovementReading> readings;
+    std::vector<PriceEntry> priceEntries;
     int selectedIndex = -1;
 
     bool showCollection = true;
@@ -83,6 +93,8 @@ struct AppState {
     bool showMovementReadingForm = false;
     bool showWatchDatabase = false;
     bool showCollectionTrends = false;
+    bool showMarketTrends = false;
+    bool showMarketPriceForm = false;
     bool showThemes = false;
     bool requestDeleteConfirm = false;
 
@@ -93,6 +105,7 @@ struct AppState {
     char fModel[128] = {};
     char fReference[128] = {};
     char fMovementType[64] = {};
+    char fCaliber[128] = {};
     char fBattery[128] = {};
     char fCaseSize[64] = {};
     char fCaseHeight[64] = {};
@@ -138,6 +151,22 @@ struct AppState {
     // watch database
     char databaseFilter[128] = {};
 
+    // trends
+    int trendView = 0; // 0=most worn, 1=case size
+    int trendYear = 0; // 0=current
+
+    // market trends
+    std::string marketWatchId;
+    std::string marketSelectedPriceId;
+    std::string marketFormWatchId;
+    int marketYearFrom = 0; // 0=current year
+    int marketYearTo = 0;   // 0=current year
+    bool editingPriceEntry = false;
+    int editingPriceEntryIndex = -1;
+    char fPriceDate[32] = {};
+    char fPriceValue[64] = {};
+    char fPriceSource[128] = {};
+
     // movement health
     std::string movementWatchId;
     std::string movementSelectedReadingId;
@@ -152,6 +181,7 @@ struct AppState {
 
     // keyboard focus helpers
     std::string focusWindow; // title ID to focus on next frame
+    std::string focusedPanel; // current panel context for command palette
     bool fileDialogFocusPath = false;
     bool fileDialogFocusList = false;
     bool journalFocusNotes = false;
