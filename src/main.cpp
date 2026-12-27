@@ -1293,7 +1293,7 @@ static void DrawMovementReadingForm(AppState& app) {
     if (ImGui::Begin(title, &app.showMovementReadingForm)) {
         SetFocusedPanel(app, "MovementReadingForm");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 app.showMovementReadingForm = false;
                 ClearReadingForm(app);
             }
@@ -1363,7 +1363,7 @@ static void DrawMovementHealthWindow(AppState& app) {
     ApplyPendingFocus(app, "Movement Health");
     if (ImGui::Begin("Movement Health", &app.showMovementHealth)) {
         SetFocusedPanel(app, "MovementHealth");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showMovementHealth = false;
         }
@@ -1762,7 +1762,7 @@ static void DrawFileDialog(AppState& app) {
     ApplyPendingFocus(app, "Select Image##filedialog");
     if (ImGui::Begin("Select Image##filedialog", &app.showFileDialog)) {
         SetFocusedPanel(app, "FileDialog");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showFileDialog = false;
         }
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
@@ -1910,7 +1910,7 @@ static void DrawAddWatchWindow(AppState& app) {
     if (ImGui::Begin(title, &app.showAddWatch)) {
         SetFocusedPanel(app, "AddWatch");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !app.showFileDialog) {
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 app.showAddWatch = false;
                 ClearForm(app);
             }
@@ -2001,7 +2001,7 @@ static void DrawCollectionWindow(AppState& app) {
     ApplyPendingFocus(app, "Collection");
     if (ImGui::Begin("Collection", &app.showCollection)) {
         SetFocusedPanel(app, "Collection");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showCollection = false;
         }
         // Left panel: list
@@ -2086,7 +2086,7 @@ static void DrawCollectionWindow(AppState& app) {
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                if (ImGui::Button("Cancel", ImVec2(120, 0)) || (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::EndPopup();
@@ -2186,7 +2186,7 @@ static void DrawWatchDatabaseWindow(AppState& app) {
     ApplyPendingFocus(app, "Watch Database");
     if (ImGui::Begin("Watch Database", &app.showWatchDatabase)) {
         SetFocusedPanel(app, "WatchDatabase");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showWatchDatabase = false;
         }
@@ -2296,7 +2296,7 @@ static void DrawThemesWindow(AppState& app) {
         bool confirm = false, cancel = false;
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
             if (!suppressEnter && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))) confirm = true;
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) cancel = true;
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) cancel = true;
         }
 
         ImGui::Text("Choose a theme (live preview)");
@@ -2361,7 +2361,7 @@ static void DrawMarketPriceForm(AppState& app) {
     if (ImGui::Begin(title, &app.showMarketPriceForm)) {
         SetFocusedPanel(app, "MarketPriceForm");
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 app.showMarketPriceForm = false;
                 ClearPriceForm(app);
             }
@@ -2440,7 +2440,7 @@ static void DrawMarketTrendsWindow(AppState& app) {
     ApplyPendingFocus(app, "Market Trends");
     if (ImGui::Begin("Market Trends", &app.showMarketTrends)) {
         SetFocusedPanel(app, "MarketTrends");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showMarketTrends = false;
         }
@@ -2597,7 +2597,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
     ImGui::SetNextWindowSize(ImVec2(560, 0));
 
     if (ImGui::BeginPopupModal("Command Palette", &app.showCommandPalette, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showCommandPalette = false;
         }
         bool submitted = ImGui::InputText("##cmd", app.commandQuery, sizeof(app.commandQuery),
@@ -2718,7 +2718,7 @@ static void DrawKeybindingsWindow(AppState& app) {
     ApplyPendingFocus(app, "Keybindings");
     if (ImGui::Begin("Keybindings", &app.showKeybindings)) {
         SetFocusedPanel(app, "Keybindings");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showKeybindings = false;
         }
         ImGui::TextUnformatted("Global");
@@ -2846,7 +2846,7 @@ static void DrawJournalWindow(AppState& app) {
     ApplyPendingFocus(app, "Journal");
     if (ImGui::Begin("Journal", &app.showJournal)) {
         SetFocusedPanel(app, "Journal");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showJournal = false;
         }
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
@@ -3409,7 +3409,7 @@ static void DrawCollectionTrendsWindow(AppState& app) {
     ApplyPendingFocus(app, "Collection Trends");
     if (ImGui::Begin("Collection Trends", &app.showCollectionTrends)) {
         SetFocusedPanel(app, "CollectionTrends");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showCollectionTrends = false;
         }
