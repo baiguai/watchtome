@@ -29,6 +29,8 @@ struct Watch {
     std::string brand;
     std::string model;
     std::string reference;
+    double paidPrice = 0.0;
+    std::string style;
     std::string movement;
     std::string caliber;
     std::string battery;
@@ -93,6 +95,7 @@ struct AppState {
     bool showMovementReadingForm = false;
     bool showWatchDatabase = false;
     bool showCollectionTrends = false;
+    bool showCollectionValue = false;
     bool showMarketTrends = false;
     bool showMarketPriceForm = false;
     bool showThemes = false;
@@ -104,6 +107,8 @@ struct AppState {
     char fBrand[128] = {};
     char fModel[128] = {};
     char fReference[128] = {};
+    char fPaidPrice[32] = {};
+    char fStyle[128] = {};
     char fMovementType[64] = {};
     char fCaliber[128] = {};
     char fBattery[128] = {};
@@ -152,8 +157,17 @@ struct AppState {
     char databaseFilter[128] = {};
 
     // trends
-    int trendView = 0; // 0=most worn, 1=case size
+    int trendView = 0; // 0=most worn, 1=case size, 2=style
     int trendYear = 0; // 0=current
+    std::string trendStyleFilter;
+
+    // collection value report
+    char valueFilter[128] = {};
+    std::string valueBrandFilter;
+    std::string valueStyleFilter;
+    int valueMovementFilter = 0;
+    bool valueOnlyPriced = false;
+    int valueSort = 0;
 
     // market trends
     std::string marketWatchId;
