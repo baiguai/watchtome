@@ -374,6 +374,7 @@ static void SaveCollection(AppState& app) {
     f << "marketTrends=" << (app.showMarketTrends ? 1 : 0) << "\n";
     f << "theme=" << app.activeTheme << "\n";
     f << "journalCalWidth=" << (int)app.journalCalWidth << "\n";
+    f << "collectionWatchesWidth=" << (int)app.collectionWatchesWidth << "\n";
     f << "ENDUISTATE\n";
 }
 
@@ -562,6 +563,10 @@ static void LoadCollection(AppState& app) {
             else if (key == "journalCalWidth") {
                 int v = std::atoi(val.c_str());
                 if (v >= 200 && v <= 2000) app.journalCalWidth = (float)v;
+            }
+            else if (key == "collectionWatchesWidth") {
+                int v = std::atoi(val.c_str());
+                if (v >= 160 && v <= 2000) app.collectionWatchesWidth = (float)v;
             }
             else if (key == "theme") {
                 int v = std::atoi(val.c_str());
@@ -3279,25 +3284,55 @@ static void DrawCalibrePickerWindow(AppState& app) {
     }
 }
 
+static bool DbRowMatches(const Watch& w, const std::string& q);
+
 static void DrawCollectionWindow(AppState& app) {
     if (!app.showCollection) return;
     ImGui::SetNextWindowSize(ImVec2(900, 600), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Collection");
     if (ImGui::Begin("Collection", &app.showCollection)) {
         SetFocusedPanel(app, "Collection");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
+        bool collectionFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+        if (collectionFocused && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showCollection = false;
         }
-        // Left panel: list
-        ImGui::BeginChild("##list", ImVec2(280, 0), true);
+        if (collectionFocused && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Slash)) {
+            app.collectionFocusFilter = true;
+        }
+        // Layout: watch list left (resizable), details right.
+        const float minListW = 180.0f;
+        const float minDetailsW = 300.0f;
+        ImVec2 collectionAvail = ImGui::GetContentRegionAvail();
+        const float maxListW = std::max(minListW, collectionAvail.x - minDetailsW - 6.0f);
+        const float listW = std::clamp(app.collectionWatchesWidth, minListW, maxListW);
+        const float panelH = collectionAvail.y;
+
+        ImGui::BeginChild("##list", ImVec2(listW, panelH), true);
         ImGui::TextUnformatted("Watches");
+        ImGui::SetNextItemWidth(-1.0f);
+        bool focusFilter = app.collectionFocusFilter;
+        if (focusFilter) {
+            ImGui::SetKeyboardFocusHere();
+            app.collectionFocusFilter = false;
+        }
+        ImGui::InputTextWithHint("##collectionfilter", "Filter collection...", app.collectionFilter, sizeof(app.collectionFilter),
+            focusFilter ? ImGuiInputTextFlags_AutoSelectAll : ImGuiInputTextFlags_None);
+
+        std::string filter = Trim(app.collectionFilter);
+        std::vector<int> order;
+        for (int i : SortedWatchIndicesByLabel(app)) {
+            if (DbRowMatches(app.watches[i], filter)) order.push_back(i);
+        }
+        ImGui::TextDisabled("%zu of %zu watches", order.size(), app.watches.size());
         ImGui::Separator();
+
         if (app.watches.empty()) {
             ImGui::TextDisabled("No watches yet.");
             ImGui::TextDisabled("Use Ctrl+/ for commands.");
+        } else if (order.empty()) {
+            ImGui::TextDisabled("No watches match this filter.");
         }
 
-        std::vector<int> order = SortedWatchIndicesByLabel(app);
         int selPos = -1;
         for (int i = 0; i < (int)order.size(); ++i) if (order[i] == app.selectedIndex) { selPos = i; break; }
 
@@ -3318,11 +3353,11 @@ static void DrawCollectionWindow(AppState& app) {
             if (ImGui::IsKeyPressed(ImGuiKey_G) && ImGui::GetIO().KeyShift) {
                 app.selectedIndex = order.back();
             }
-            if (ImGui::IsKeyPressed(ImGuiKey_E) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+            if (selPos >= 0 && (ImGui::IsKeyPressed(ImGuiKey_E) || ImGui::IsKeyPressed(ImGuiKey_Enter))) {
                 OpenEditWatch(app, app.selectedIndex);
             }
-            if (ImGui::IsKeyPressed(ImGuiKey_Delete) || (ImGui::IsKeyPressed(ImGuiKey_X))) {
-                if (app.selectedIndex >= 0) app.requestDeleteConfirm = true;
+            if (selPos >= 0 && (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_X))) {
+                app.requestDeleteConfirm = true;
             }
         }
 
@@ -3341,7 +3376,30 @@ static void DrawCollectionWindow(AppState& app) {
         }
         ImGui::EndChild();
 
-        ImGui::SameLine();
+        // Drag the splitter to resize the Watches column (double-click to reset).
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::InvisibleButton("##collectionresize", ImVec2(6.0f, panelH));
+        bool splitHovered = ImGui::IsItemHovered();
+        bool splitActive = ImGui::IsItemActive();
+        bool splitDeactivated = ImGui::IsItemDeactivated();
+        bool splitDoubleClick = splitHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+        if (splitHovered || splitActive) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        if (splitActive) {
+            app.collectionWatchesWidth = std::clamp(listW + ImGui::GetIO().MouseDelta.x, minListW, maxListW);
+        }
+        if (splitDoubleClick) {
+            app.collectionWatchesWidth = std::clamp(280.0f, minListW, maxListW);
+        }
+        if (splitDeactivated || splitDoubleClick) SaveCollection(app);
+
+        ImVec2 gripMin = ImGui::GetItemRectMin();
+        ImVec2 gripMax = ImGui::GetItemRectMax();
+        ImU32 gripCol = ImGui::GetColorU32(splitActive ? ImGuiCol_SeparatorActive : (splitHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator));
+        float midX = (gripMin.x + gripMax.x) * 0.5f;
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(midX - 1.0f, gripMin.y), ImVec2(midX + 1.0f, gripMax.y), gripCol);
+        if (splitHovered && !splitActive) ImGui::SetTooltip("Drag to resize Watches (double-click to reset)");
+
+        ImGui::SameLine(0.0f, 0.0f);
 
         // Right panel: details
         ImGui::BeginChild("##details", ImVec2(0, 0), true);
@@ -3518,16 +3576,26 @@ static void DrawWatchDatabaseWindow(AppState& app) {
     ApplyPendingFocus(app, "Watch Database");
     if (ImGui::Begin("Watch Database", &app.showWatchDatabase)) {
         SetFocusedPanel(app, "WatchDatabase");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() &&
+        bool databaseFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+        if (databaseFocused && !ImGui::IsWindowDocked() &&
             ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
             app.showWatchDatabase = false;
+        }
+        if (databaseFocused && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Slash)) {
+            app.databaseFocusFilter = true;
         }
         std::string filter = Trim(app.databaseFilter);
         size_t shown = 0;
         for (const auto& w : app.watches) if (DbRowMatches(w, filter)) shown++;
 
         ImGui::SetNextItemWidth(280);
-        ImGui::InputTextWithHint("##dbfilter", "Filter watches...", app.databaseFilter, sizeof(app.databaseFilter));
+        bool focusFilter = app.databaseFocusFilter;
+        if (focusFilter) {
+            ImGui::SetKeyboardFocusHere();
+            app.databaseFocusFilter = false;
+        }
+        ImGui::InputTextWithHint("##dbfilter", "Filter watches...", app.databaseFilter, sizeof(app.databaseFilter),
+            focusFilter ? ImGuiInputTextFlags_AutoSelectAll : ImGuiInputTextFlags_None);
         ImGui::SameLine();
         if (ImGui::Button("Add Watch##db")) OpenAddWatch(app);
         ImGui::SameLine();
@@ -5436,6 +5504,9 @@ int main() {
         ImGui::NewFrame();
 
         // Global hotkeys
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Q, false)) {
+            requestQuit = true;
+        }
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Slash, false)) {
             app.showCommandPalette = true;
             app.commandSelection = 0;

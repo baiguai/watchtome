@@ -116,6 +116,9 @@ struct AppState {
     std::vector<MovementReading> readings;
     std::vector<PriceEntry> priceEntries;
     int selectedIndex = -1;
+    float collectionWatchesWidth = 280.0f;
+    char collectionFilter[128] = {};
+    bool collectionFocusFilter = false;
 
     bool showCollection = true;
     bool showAddWatch = false;
@@ -230,6 +233,7 @@ struct AppState {
 
     // watch database
     char databaseFilter[128] = {};
+    bool databaseFocusFilter = false;
 
     // trends
     int trendView = 0; // 0=most worn, 1=case size, 2=style
