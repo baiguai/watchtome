@@ -1,4 +1,5 @@
 #include "main.hpp"
+#include "imgui_internal.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -197,6 +198,24 @@ static void LoadWatchTexture(Watch& w, const fs::path& dataDir) {
     w.texture = CreateTextureFromMemory(bytes.data(), (int)bytes.size(), w.imageWidth, w.imageHeight);
 }
 
+static void FreeTexture(Calibre& c) {
+    if (c.texture) {
+        GLuint t = (GLuint)c.texture;
+        glDeleteTextures(1, &t);
+        c.texture = 0;
+    }
+}
+
+static void LoadCalibreTexture(Calibre& c, const fs::path& dataDir) {
+    FreeTexture(c);
+    c.imageWidth = 0; c.imageHeight = 0;
+    if (c.imagePath.empty()) return;
+    fs::path p = dataDir / c.imagePath;
+    std::vector<unsigned char> bytes = ReadFileBytes(p);
+    if (bytes.empty()) return;
+    c.texture = CreateTextureFromMemory(bytes.data(), (int)bytes.size(), c.imageWidth, c.imageHeight);
+}
+
 static std::string EscapeField(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -262,6 +281,7 @@ static void SaveCollection(AppState& app) {
         f << "style=" << EscapeField(w.style) << "\n";
         f << "movement=" << EscapeField(w.movement) << "\n";
         f << "caliber=" << EscapeField(w.caliber) << "\n";
+        f << "caliberId=" << EscapeField(w.caliberId) << "\n";
         f << "battery=" << EscapeField(w.battery) << "\n";
         f << "caseSize=" << EscapeField(w.caseSize) << "\n";
         f << "caseHeight=" << EscapeField(w.caseHeight) << "\n";
@@ -309,22 +329,59 @@ static void SaveCollection(AppState& app) {
         f << "source=" << EscapeField(p.source) << "\n";
         f << "ENDPRICE\n";
     }
+    for (auto& c : app.calibres) {
+        f << "CALIBRE\n";
+        f << "id=" << EscapeField(c.id) << "\n";
+        f << "name=" << EscapeField(c.name) << "\n";
+        f << "manufacturer=" << EscapeField(c.manufacturer) << "\n";
+        f << "movementType=" << EscapeField(c.movementType) << "\n";
+        f << "aliases=" << EscapeField(c.aliases) << "\n";
+        f << "origin=" << EscapeField(c.origin) << "\n";
+        f << "productionYears=" << EscapeField(c.productionYears) << "\n";
+        f << "diameter=" << EscapeField(c.diameter) << "\n";
+        f << "height=" << EscapeField(c.height) << "\n";
+        f << "jewels=" << EscapeField(c.jewels) << "\n";
+        f << "frequency=" << EscapeField(c.frequency) << "\n";
+        f << "accuracy=" << EscapeField(c.accuracy) << "\n";
+        f << "liftAngle=" << EscapeField(c.liftAngle) << "\n";
+        f << "powerReserve=" << EscapeField(c.powerReserve) << "\n";
+        f << "winding=" << EscapeField(c.winding) << "\n";
+        f << "escapement=" << EscapeField(c.escapement) << "\n";
+        f << "complications=" << EscapeField(c.complications) << "\n";
+        f << "features=" << EscapeField(c.features) << "\n";
+        f << "battery=" << EscapeField(c.battery) << "\n";
+        f << "serviceInterval=" << EscapeField(c.serviceInterval) << "\n";
+        f << "extraSpecs=" << EscapeField(c.extraSpecs) << "\n";
+        f << "notes=" << EscapeField(c.notes) << "\n";
+        f << "image=" << EscapeField(c.imagePath) << "\n";
+        if (!c.imagePath.empty()) {
+            std::vector<unsigned char> bytes = ReadFileBytes(app.dataDir / c.imagePath);
+            if (!bytes.empty()) {
+                f << "imageData=" << Base64Encode(bytes) << "\n";
+            }
+        }
+        f << "ENDCALIBRE\n";
+    }
     f << "UISTATE\n";
     f << "collection=" << (app.showCollection ? 1 : 0) << "\n";
     f << "journal=" << (app.showJournal ? 1 : 0) << "\n";
     f << "keybindings=" << (app.showKeybindings ? 1 : 0) << "\n";
     f << "movementHealth=" << (app.showMovementHealth ? 1 : 0) << "\n";
     f << "watchDatabase=" << (app.showWatchDatabase ? 1 : 0) << "\n";
+    f << "calibreDatabase=" << (app.showCalibreDatabase ? 1 : 0) << "\n";
     f << "collectionTrends=" << (app.showCollectionTrends ? 1 : 0) << "\n";
     f << "collectionValue=" << (app.showCollectionValue ? 1 : 0) << "\n";
     f << "marketTrends=" << (app.showMarketTrends ? 1 : 0) << "\n";
     f << "theme=" << app.activeTheme << "\n";
+    f << "journalCalWidth=" << (int)app.journalCalWidth << "\n";
     f << "ENDUISTATE\n";
 }
 
 static void LoadCollection(AppState& app) {
     for (auto& w : app.watches) FreeTexture(w);
+    for (auto& c : app.calibres) FreeTexture(c);
     app.watches.clear();
+    app.calibres.clear();
     app.journal.clear();
     app.readings.clear();
     app.priceEntries.clear();
@@ -335,15 +392,18 @@ static void LoadCollection(AppState& app) {
     JournalEntry je;
     MovementReading mr;
     PriceEntry pe;
+    Calibre cc;
     bool inWatch = false;
     bool inJournal = false;
     bool inReading = false;
     bool inPrice = false;
+    bool inCalibre = false;
     bool inUiState = false;
     std::string imageDataB64;
+    std::string calImageDataB64;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line == "WATCH") { cur = Watch(); inWatch = true; inJournal = false; inReading = false; inPrice = false; imageDataB64.clear(); continue; }
+        if (line == "WATCH") { cur = Watch(); inWatch = true; inJournal = false; inReading = false; inPrice = false; inCalibre = false; imageDataB64.clear(); continue; }
         if (line == "ENDWATCH") {
             if (inWatch) {
                 if (!imageDataB64.empty()) {
@@ -368,24 +428,50 @@ static void LoadCollection(AppState& app) {
             inWatch = false;
             continue;
         }
-        if (line == "UISTATE") { inUiState = true; inWatch = false; inJournal = false; inReading = false; inPrice = false; continue; }
+        if (line == "UISTATE") { inUiState = true; inWatch = false; inJournal = false; inReading = false; inPrice = false; inCalibre = false; continue; }
         if (line == "ENDUISTATE") { inUiState = false; continue; }
-        if (line == "JOURNAL") { je = JournalEntry(); inJournal = true; inWatch = false; inReading = false; inPrice = false; continue; }
+        if (line == "JOURNAL") { je = JournalEntry(); inJournal = true; inWatch = false; inReading = false; inPrice = false; inCalibre = false; continue; }
         if (line == "ENDJOURNAL") {
             if (inJournal && !je.date.empty()) app.journal.push_back(je);
             inJournal = false;
             continue;
         }
-        if (line == "READING") { mr = MovementReading(); inReading = true; inWatch = false; inJournal = false; inPrice = false; continue; }
+        if (line == "READING") { mr = MovementReading(); inReading = true; inWatch = false; inJournal = false; inPrice = false; inCalibre = false; continue; }
         if (line == "ENDREADING") {
             if (inReading && !mr.watchId.empty() && !mr.date.empty()) app.readings.push_back(mr);
             inReading = false;
             continue;
         }
-        if (line == "PRICE") { pe = PriceEntry(); inPrice = true; inWatch = false; inJournal = false; inReading = false; continue; }
+        if (line == "PRICE") { pe = PriceEntry(); inPrice = true; inWatch = false; inJournal = false; inReading = false; inCalibre = false; continue; }
         if (line == "ENDPRICE") {
             if (inPrice && !pe.watchId.empty() && !pe.date.empty()) app.priceEntries.push_back(pe);
             inPrice = false;
+            continue;
+        }
+        if (line == "CALIBRE") { cc = Calibre(); inCalibre = true; inWatch = false; inJournal = false; inReading = false; inPrice = false; calImageDataB64.clear(); continue; }
+        if (line == "ENDCALIBRE") {
+            if (inCalibre) {
+                if (!calImageDataB64.empty()) {
+                    auto bytes = Base64Decode(calImageDataB64);
+                    if (!cc.imagePath.empty()) {
+                        fs::path imgPath = app.dataDir / cc.imagePath;
+                        std::error_code ec;
+                        fs::create_directories(imgPath.parent_path(), ec);
+                        if (!fs::exists(imgPath)) WriteFileBytes(imgPath, bytes);
+                    } else {
+                        std::string fname = "cal_" + (cc.id.empty() ? MakeId() : cc.id) + ".img";
+                        cc.imagePath = std::string("images/") + fname;
+                        std::error_code ec;
+                        fs::create_directories(app.imagesDir, ec);
+                        WriteFileBytes(app.dataDir / cc.imagePath, bytes);
+                    }
+                }
+                if (!IsValidMovementType(cc.movementType))
+                    cc.movementType = NormalizeMovementType(cc.movementType);
+                if (cc.id.empty()) cc.id = MakeId();
+                app.calibres.push_back(cc);
+            }
+            inCalibre = false;
             continue;
         }
         auto eq = line.find('=');
@@ -407,6 +493,7 @@ static void LoadCollection(AppState& app) {
                 if (cur.movement.empty()) cur.movement = val;
             }
             else if (key == "caliber") cur.caliber = val;
+            else if (key == "caliberId") cur.caliberId = val;
             else if (key == "battery") cur.battery = val;
             else if (key == "caseSize") cur.caseSize = val;
             else if (key == "caseHeight") cur.caseHeight = val;
@@ -436,6 +523,31 @@ static void LoadCollection(AppState& app) {
             else if (key == "date") pe.date = val;
             else if (key == "price") pe.price = std::strtod(val.c_str(), nullptr);
             else if (key == "source") pe.source = val;
+        } else if (inCalibre) {
+            if (key == "id") cc.id = val;
+            else if (key == "name") cc.name = val;
+            else if (key == "manufacturer") cc.manufacturer = val;
+            else if (key == "movementType") cc.movementType = val;
+            else if (key == "aliases") cc.aliases = val;
+            else if (key == "origin") cc.origin = val;
+            else if (key == "productionYears") cc.productionYears = val;
+            else if (key == "diameter") cc.diameter = val;
+            else if (key == "height") cc.height = val;
+            else if (key == "jewels") cc.jewels = val;
+            else if (key == "frequency") cc.frequency = val;
+            else if (key == "accuracy") cc.accuracy = val;
+            else if (key == "liftAngle") cc.liftAngle = val;
+            else if (key == "powerReserve") cc.powerReserve = val;
+            else if (key == "winding") cc.winding = val;
+            else if (key == "escapement") cc.escapement = val;
+            else if (key == "complications") cc.complications = val;
+            else if (key == "features") cc.features = val;
+            else if (key == "battery") cc.battery = val;
+            else if (key == "serviceInterval") cc.serviceInterval = val;
+            else if (key == "extraSpecs") cc.extraSpecs = val;
+            else if (key == "notes") cc.notes = val;
+            else if (key == "image") cc.imagePath = val;
+            else if (key == "imageData") calImageDataB64 = line.substr(eq + 1);
         } else if (inUiState) {
             bool on = (val == "1");
             if (key == "collection") app.showCollection = on;
@@ -443,16 +555,31 @@ static void LoadCollection(AppState& app) {
             else if (key == "keybindings") app.showKeybindings = on;
             else if (key == "movementHealth") app.showMovementHealth = on;
             else if (key == "watchDatabase") app.showWatchDatabase = on;
+            else if (key == "calibreDatabase") app.showCalibreDatabase = on;
             else if (key == "collectionTrends") app.showCollectionTrends = on;
             else if (key == "collectionValue") app.showCollectionValue = on;
             else if (key == "marketTrends") app.showMarketTrends = on;
+            else if (key == "journalCalWidth") {
+                int v = std::atoi(val.c_str());
+                if (v >= 200 && v <= 2000) app.journalCalWidth = (float)v;
+            }
             else if (key == "theme") {
                 int v = std::atoi(val.c_str());
                 if (v >= 0 && v < kThemeCount) app.activeTheme = v;
             }
         }
     }
-    for (auto& w : app.watches) LoadWatchTexture(w, app.dataDir);
+    for (auto& c : app.calibres) LoadCalibreTexture(c, app.dataDir);
+    for (auto& w : app.watches) {
+        LoadWatchTexture(w, app.dataDir);
+        if (!w.caliberId.empty()) {
+            bool found = false;
+            for (const auto& c : app.calibres) {
+                if (c.id == w.caliberId) { w.caliber = c.name; found = true; break; }
+            }
+            if (!found) w.caliberId.clear();
+        }
+    }
 }
 
 static bool IsImageExt(const fs::path& p) {
@@ -499,11 +626,13 @@ static void RefreshFileDialog(AppState& app) {
     snprintf(app.fileDialogPathBuf, sizeof(app.fileDialogPathBuf), "%s", app.fileDialogDir.string().c_str());
 }
 
-static void OpenFileDialog(AppState& app) {
+static void OpenFileDialog(AppState& app, int target = 0) {
+    app.fileDialogTarget = target;
     app.showFileDialog = true;
     app.fileDialogFocusList = true;
     RequestFocus(app, "Select Image##filedialog");
-    if (!app.fImagePathBuf[0]) {
+    const char* curPathBuf = (target == 1) ? app.fCalImagePathBuf : app.fImagePathBuf;
+    if (!curPathBuf[0]) {
         // default to home or cwd
         const char* home = getenv("HOME");
 #ifdef _WIN32
@@ -511,7 +640,7 @@ static void OpenFileDialog(AppState& app) {
 #endif
         app.fileDialogDir = home ? fs::path(home) : fs::current_path();
     } else {
-        fs::path p = fs::path(app.fImagePathBuf);
+        fs::path p = fs::path(curPathBuf);
         std::error_code ec;
         if (fs::is_directory(p, ec)) app.fileDialogDir = p;
         else if (p.has_parent_path()) app.fileDialogDir = p.parent_path();
@@ -589,6 +718,7 @@ static void ClearForm(AppState& app) {
     memset(app.fStyle, 0, sizeof(app.fStyle));
     memset(app.fMovementType, 0, sizeof(app.fMovementType));
     memset(app.fCaliber, 0, sizeof(app.fCaliber));
+    app.fCaliberId.clear();
     memset(app.fBattery, 0, sizeof(app.fBattery));
     memset(app.fCaseSize, 0, sizeof(app.fCaseSize));
     memset(app.fCaseHeight, 0, sizeof(app.fCaseHeight));
@@ -606,9 +736,33 @@ static void ClearForm(AppState& app) {
     app.editingIndex = -1;
 }
 
+// Close an open popup by window name even when its owning window returns early.
+// Leaving a modal on ImGui's OpenPopupStack without rendering it blocks mouse hover on all windows.
+static void ClosePopupByNameIfOpen(const char* name) {
+    ImGuiContext& g = *GImGui;
+    for (int i = g.OpenPopupStack.Size - 1; i >= 0; --i) {
+        ImGuiWindow* w = g.OpenPopupStack[i].Window;
+        if (w && strcmp(w->Name, name) == 0) {
+            ImGui::ClosePopupToLevel(i, true);
+            return;
+        }
+    }
+}
+
+// Prevent an Enter/Space keypress consumed as a form hotkey from also activating the
+// currently keyboard-focused button later in the same frame.
+static void ConsumeNavActivation() {
+    ImGuiContext& g = *GImGui;
+    g.NavActivateId = 0;
+    g.NavActivateDownId = 0;
+    g.NavActivatePressedId = 0;
+    g.NavActivateFlags = ImGuiActivateFlags_None;
+}
+
 static void OpenAddWatch(AppState& app) {
     ClearForm(app);
     app.showAddWatch = true;
+    app.showCalibrePicker = false;
     app.formFocusBrand = true;
     RequestFocus(app, "AddWatch");
 }
@@ -622,6 +776,7 @@ static void OpenEditWatch(AppState& app, int idx) {
     ClearForm(app);
     app.editing = true;
     app.editingIndex = idx;
+    app.showCalibrePicker = false;
     snprintf(app.fBrand, sizeof(app.fBrand), "%s", w.brand.c_str());
     snprintf(app.fModel, sizeof(app.fModel), "%s", w.model.c_str());
     snprintf(app.fReference, sizeof(app.fReference), "%s", w.reference.c_str());
@@ -630,6 +785,7 @@ static void OpenEditWatch(AppState& app, int idx) {
     if (IsValidMovementType(w.movement))
         snprintf(app.fMovementType, sizeof(app.fMovementType), "%s", w.movement.c_str());
     snprintf(app.fCaliber, sizeof(app.fCaliber), "%s", w.caliber.c_str());
+    app.fCaliberId = w.caliberId;
     snprintf(app.fBattery, sizeof(app.fBattery), "%s", w.battery.c_str());
     snprintf(app.fCaseSize, sizeof(app.fCaseSize), "%s", w.caseSize.c_str());
     snprintf(app.fCaseHeight, sizeof(app.fCaseHeight), "%s", w.caseHeight.c_str());
@@ -663,6 +819,289 @@ static std::string CopyImageToData(AppState& app, const std::string& srcPath, co
     return rel;
 }
 
+static Calibre* FindCalibre(AppState& app, const std::string& id) {
+    if (id.empty()) return nullptr;
+    for (auto& c : app.calibres) if (c.id == id) return &c;
+    return nullptr;
+}
+
+static int FindCalibreIndex(const AppState& app, const std::string& id) {
+    if (id.empty()) return -1;
+    for (int i = 0; i < (int)app.calibres.size(); ++i)
+        if (app.calibres[i].id == id) return i;
+    return -1;
+}
+
+static std::string CalibreTitle(const Calibre& c) {
+    return c.name.empty() ? "(unnamed calibre)" : c.name;
+}
+
+static std::string CalibreListLabel(const Calibre& c) {
+    std::string s = CalibreTitle(c);
+    if (!c.manufacturer.empty()) s += " - " + c.manufacturer;
+    if (!c.movementType.empty()) s += " [" + c.movementType + "]";
+    return s;
+}
+
+static bool CalibreMatches(const Calibre& c, const std::string& q) {
+    if (q.empty()) return true;
+    std::string hay = c.name + " " + c.manufacturer + " " + c.movementType + " " + c.aliases + " "
+        + c.origin + " " + c.productionYears + " " + c.diameter + " " + c.height + " " + c.jewels + " "
+        + c.frequency + " " + c.accuracy + " " + c.liftAngle + " " + c.powerReserve + " " + c.winding + " "
+        + c.escapement + " " + c.complications + " " + c.features + " " + c.battery + " "
+        + c.serviceInterval + " " + c.extraSpecs + " " + c.notes;
+    return ContainsCI(hay, q);
+}
+
+static std::vector<int> FilteredCalibreIndices(const AppState& app, const std::string& filter, int typeFilter) {
+    std::vector<int> out;
+    for (int i = 0; i < (int)app.calibres.size(); ++i) {
+        const Calibre& c = app.calibres[i];
+        if (typeFilter > 0 && typeFilter <= kMovementTypeCount && c.movementType != kMovementTypes[typeFilter - 1]) continue;
+        if (!CalibreMatches(c, filter)) continue;
+        out.push_back(i);
+    }
+    std::sort(out.begin(), out.end(), [&](int a, int b) {
+        std::string na = ToLower(app.calibres[a].name), nb = ToLower(app.calibres[b].name);
+        if (na != nb) return na < nb;
+        std::string ma = ToLower(app.calibres[a].manufacturer), mb = ToLower(app.calibres[b].manufacturer);
+        if (ma != mb) return ma < mb;
+        return a < b;
+    });
+    return out;
+}
+
+static void ClearCalibreForm(AppState& app) {
+    memset(app.fCalName, 0, sizeof(app.fCalName));
+    memset(app.fCalManufacturer, 0, sizeof(app.fCalManufacturer));
+    memset(app.fCalMovementType, 0, sizeof(app.fCalMovementType));
+    snprintf(app.fCalMovementType, sizeof(app.fCalMovementType), "%s", "Automatic");
+    memset(app.fCalAliases, 0, sizeof(app.fCalAliases));
+    memset(app.fCalOrigin, 0, sizeof(app.fCalOrigin));
+    memset(app.fCalProductionYears, 0, sizeof(app.fCalProductionYears));
+    memset(app.fCalDiameter, 0, sizeof(app.fCalDiameter));
+    memset(app.fCalHeight, 0, sizeof(app.fCalHeight));
+    memset(app.fCalJewels, 0, sizeof(app.fCalJewels));
+    memset(app.fCalFrequency, 0, sizeof(app.fCalFrequency));
+    memset(app.fCalAccuracy, 0, sizeof(app.fCalAccuracy));
+    memset(app.fCalLiftAngle, 0, sizeof(app.fCalLiftAngle));
+    memset(app.fCalPowerReserve, 0, sizeof(app.fCalPowerReserve));
+    memset(app.fCalWinding, 0, sizeof(app.fCalWinding));
+    memset(app.fCalEscapement, 0, sizeof(app.fCalEscapement));
+    memset(app.fCalComplications, 0, sizeof(app.fCalComplications));
+    memset(app.fCalFeatures, 0, sizeof(app.fCalFeatures));
+    memset(app.fCalBattery, 0, sizeof(app.fCalBattery));
+    memset(app.fCalServiceInterval, 0, sizeof(app.fCalServiceInterval));
+    memset(app.fCalExtraSpecs, 0, sizeof(app.fCalExtraSpecs));
+    memset(app.fCalNotes, 0, sizeof(app.fCalNotes));
+    memset(app.fCalImagePathBuf, 0, sizeof(app.fCalImagePathBuf));
+    app.fCalImagePath.clear();
+    app.fCalExistingImage.clear();
+    app.fCalImageCleared = false;
+    app.editingCalibre = false;
+    app.editingCalibreIndex = -1;
+    app.fCalEditingId.clear();
+    app.calibreFormFromPicker = false;
+    app.calibreFocusName = false;
+}
+
+static void OpenAddCalibreForm(AppState& app, const std::string& initialName = "", const std::string& initialType = "") {
+    ClearCalibreForm(app);
+    if (!initialName.empty()) snprintf(app.fCalName, sizeof(app.fCalName), "%s", initialName.c_str());
+    if (IsValidMovementType(initialType))
+        snprintf(app.fCalMovementType, sizeof(app.fCalMovementType), "%s", initialType.c_str());
+    app.showCalibreForm = true;
+    app.calibreFocusName = true;
+    RequestFocus(app, "CalibreForm");
+}
+
+static void OpenEditCalibreForm(AppState& app, int idx) {
+    if (idx < 0 || idx >= (int)app.calibres.size()) {
+        SetStatus(app, "No calibre selected to edit.");
+        return;
+    }
+    const Calibre& c = app.calibres[idx];
+    ClearCalibreForm(app);
+    app.editingCalibre = true;
+    app.editingCalibreIndex = idx;
+    app.fCalEditingId = c.id;
+    std::string mtype = IsValidMovementType(c.movementType) ? c.movementType : std::string("Automatic");
+    snprintf(app.fCalName, sizeof(app.fCalName), "%s", c.name.c_str());
+    snprintf(app.fCalManufacturer, sizeof(app.fCalManufacturer), "%s", c.manufacturer.c_str());
+    snprintf(app.fCalMovementType, sizeof(app.fCalMovementType), "%s", mtype.c_str());
+    snprintf(app.fCalAliases, sizeof(app.fCalAliases), "%s", c.aliases.c_str());
+    snprintf(app.fCalOrigin, sizeof(app.fCalOrigin), "%s", c.origin.c_str());
+    snprintf(app.fCalProductionYears, sizeof(app.fCalProductionYears), "%s", c.productionYears.c_str());
+    snprintf(app.fCalDiameter, sizeof(app.fCalDiameter), "%s", c.diameter.c_str());
+    snprintf(app.fCalHeight, sizeof(app.fCalHeight), "%s", c.height.c_str());
+    snprintf(app.fCalJewels, sizeof(app.fCalJewels), "%s", c.jewels.c_str());
+    snprintf(app.fCalFrequency, sizeof(app.fCalFrequency), "%s", c.frequency.c_str());
+    snprintf(app.fCalAccuracy, sizeof(app.fCalAccuracy), "%s", c.accuracy.c_str());
+    snprintf(app.fCalLiftAngle, sizeof(app.fCalLiftAngle), "%s", c.liftAngle.c_str());
+    snprintf(app.fCalPowerReserve, sizeof(app.fCalPowerReserve), "%s", c.powerReserve.c_str());
+    snprintf(app.fCalWinding, sizeof(app.fCalWinding), "%s", c.winding.c_str());
+    snprintf(app.fCalEscapement, sizeof(app.fCalEscapement), "%s", c.escapement.c_str());
+    snprintf(app.fCalComplications, sizeof(app.fCalComplications), "%s", c.complications.c_str());
+    snprintf(app.fCalFeatures, sizeof(app.fCalFeatures), "%s", c.features.c_str());
+    snprintf(app.fCalBattery, sizeof(app.fCalBattery), "%s", c.battery.c_str());
+    snprintf(app.fCalServiceInterval, sizeof(app.fCalServiceInterval), "%s", c.serviceInterval.c_str());
+    snprintf(app.fCalExtraSpecs, sizeof(app.fCalExtraSpecs), "%s", c.extraSpecs.c_str());
+    snprintf(app.fCalNotes, sizeof(app.fCalNotes), "%s", c.notes.c_str());
+    app.fCalExistingImage = c.imagePath;
+    app.showCalibreForm = true;
+    app.calibreFocusName = true;
+    RequestFocus(app, "CalibreForm");
+}
+
+static void ApplyCalibreToWatchForm(AppState& app, int calibreIndex) {
+    if (calibreIndex < 0 || calibreIndex >= (int)app.calibres.size()) return;
+    const Calibre& c = app.calibres[calibreIndex];
+    snprintf(app.fCaliber, sizeof(app.fCaliber), "%s", c.name.c_str());
+    app.fCaliberId = c.id;
+    if (IsValidMovementType(c.movementType))
+        snprintf(app.fMovementType, sizeof(app.fMovementType), "%s", c.movementType.c_str());
+    if (!Trim(c.battery).empty() && IsBatteryMovementType(c.movementType))
+        snprintf(app.fBattery, sizeof(app.fBattery), "%s", Trim(c.battery).c_str());
+}
+
+static void ShowCalibreInDatabase(AppState& app, const std::string& calibreId) {
+    app.showCalibreDatabase = true;
+    app.selectedCalibreId = calibreId;
+    app.calibreFilter[0] = '\0';
+    app.calibreTypeFilter = 0;
+    RequestFocus(app, "Calibre Database");
+}
+
+static void SubmitCalibreForm(AppState& app) {
+    if (!app.showCalibreForm) return;
+    std::string name = Trim(app.fCalName);
+    if (name.empty()) { SetStatus(app, "Caliber name / number is required."); return; }
+
+    int existingIdx = app.fCalEditingId.empty() ? -1 : FindCalibreIndex(app, app.fCalEditingId);
+    Calibre c;
+    std::string oldImageRel;
+    if (existingIdx >= 0) {
+        c = app.calibres[existingIdx];
+        oldImageRel = c.imagePath;
+        c.texture = 0;
+        c.imageWidth = 0;
+        c.imageHeight = 0;
+    } else {
+        c.id = MakeId();
+    }
+    c.name = name;
+    c.manufacturer = Trim(app.fCalManufacturer);
+    c.movementType = Trim(app.fCalMovementType);
+    if (!IsValidMovementType(c.movementType)) c.movementType.clear();
+    c.aliases = Trim(app.fCalAliases);
+    c.origin = Trim(app.fCalOrigin);
+    c.productionYears = Trim(app.fCalProductionYears);
+    c.diameter = Trim(app.fCalDiameter);
+    c.height = Trim(app.fCalHeight);
+    c.jewels = Trim(app.fCalJewels);
+    c.frequency = Trim(app.fCalFrequency);
+    c.accuracy = Trim(app.fCalAccuracy);
+    c.liftAngle = Trim(app.fCalLiftAngle);
+    c.powerReserve = Trim(app.fCalPowerReserve);
+    c.winding = Trim(app.fCalWinding);
+    c.escapement = Trim(app.fCalEscapement);
+    c.complications = Trim(app.fCalComplications);
+    c.features = Trim(app.fCalFeatures);
+    c.battery = Trim(app.fCalBattery);
+    c.serviceInterval = Trim(app.fCalServiceInterval);
+    c.extraSpecs = Trim(app.fCalExtraSpecs);
+    c.notes = Trim(app.fCalNotes);
+
+    if (app.fCalImageCleared) {
+        c.imagePath.clear();
+    } else if (!app.fCalImagePath.empty()) {
+        std::string rel = CopyImageToData(app, app.fCalImagePath, "cal_" + c.id);
+        if (rel.empty()) { SetStatus(app, "Failed to copy calibre image."); return; }
+        c.imagePath = rel;
+    } else {
+        c.imagePath = app.fCalExistingImage;
+    }
+
+    int savedIdx = -1;
+    if (existingIdx >= 0) {
+        savedIdx = existingIdx;
+        FreeTexture(app.calibres[savedIdx]);
+        app.calibres[savedIdx] = c;
+        SetStatus(app, "Calibre updated.");
+    } else {
+        app.calibres.push_back(c);
+        savedIdx = (int)app.calibres.size() - 1;
+        SetStatus(app, "Calibre added.");
+    }
+    LoadCalibreTexture(app.calibres[savedIdx], app.dataDir);
+
+    // Remove superseded or cleared image file if no other calibre uses it
+    if (!oldImageRel.empty() && oldImageRel != c.imagePath) {
+        bool stillUsed = false;
+        for (const auto& other : app.calibres)
+            if (other.imagePath == oldImageRel) { stillUsed = true; break; }
+        if (!stillUsed) { std::error_code ec; fs::remove(app.dataDir / oldImageRel, ec); }
+    }
+
+    // Keep watches linked to this calibre in sync with its (possibly renamed) designation
+    for (auto& w : app.watches) {
+        if (w.caliberId == c.id) w.caliber = c.name;
+    }
+
+    app.selectedCalibreId = c.id;
+    bool fromPicker = app.calibreFormFromPicker;
+    app.calibreFormFromPicker = false;
+    SaveCollection(app);
+    app.showCalibreForm = false;
+    ClearCalibreForm(app);
+
+    if (fromPicker && app.showAddWatch) {
+        ApplyCalibreToWatchForm(app, savedIdx);
+        RequestFocus(app, "AddWatch");
+        SetStatus(app, "Added and selected calibre: " + c.name);
+    } else if (app.showCalibreDatabase) {
+        RequestFocus(app, "Calibre Database");
+    }
+}
+
+static void DeleteCalibre(AppState& app, int idx) {
+    if (idx < 0 || idx >= (int)app.calibres.size()) return;
+    Calibre removed = app.calibres[idx];
+    int affected = 0;
+    for (auto& w : app.watches) {
+        if (w.caliberId == removed.id) {
+            // Keep the watch's caliber text as an ad-hoc value so no data is lost
+            if (w.caliber.empty()) w.caliber = removed.name;
+            w.caliberId.clear();
+            affected++;
+        }
+    }
+    FreeTexture(app.calibres[idx]);
+    app.calibres.erase(app.calibres.begin() + idx);
+    if (app.selectedCalibreId == removed.id) app.selectedCalibreId.clear();
+    if (!removed.imagePath.empty()) {
+        bool stillUsed = false;
+        for (const auto& other : app.calibres)
+            if (other.imagePath == removed.imagePath) { stillUsed = true; break; }
+        if (!stillUsed) { std::error_code ec; fs::remove(app.dataDir / removed.imagePath, ec); }
+    }
+    SaveCollection(app);
+    SetStatus(app, affected > 0
+        ? "Calibre deleted. " + std::to_string(affected) + " watch(es) now use ad-hoc caliber text."
+        : "Calibre deleted.");
+}
+
+static void ShiftCalibreSelection(AppState& app, int delta) {
+    std::vector<int> filtered = FilteredCalibreIndices(app, Trim(app.calibreFilter), app.calibreTypeFilter);
+    if (filtered.empty()) return;
+    int pos = -1;
+    for (int i = 0; i < (int)filtered.size(); ++i)
+        if (app.calibres[filtered[i]].id == app.selectedCalibreId) { pos = i; break; }
+    if (pos < 0) pos = 0;
+    else pos = (pos + delta + (int)filtered.size()) % (int)filtered.size();
+    app.selectedCalibreId = app.calibres[filtered[pos]].id;
+}
+
 static void SaveWatchForm(AppState& app) {
     std::string brand = Trim(app.fBrand);
     std::string model = Trim(app.fModel);
@@ -691,7 +1130,14 @@ static void SaveWatchForm(AppState& app) {
     w.style = Trim(app.fStyle);
     std::string movementType = Trim(app.fMovementType);
     if (IsValidMovementType(movementType)) w.movement = movementType;
-    w.caliber = Trim(app.fCaliber);
+    Calibre* linkedCal = FindCalibre(app, app.fCaliberId);
+    if (linkedCal) {
+        w.caliber = linkedCal->name;
+        w.caliberId = linkedCal->id;
+    } else {
+        w.caliber = Trim(app.fCaliber);
+        w.caliberId.clear();
+    }
     w.caseSize = Trim(app.fCaseSize);
     w.caseHeight = Trim(app.fCaseHeight);
     w.lugToLug = Trim(app.fLugToLug);
@@ -1493,6 +1939,8 @@ enum class CommandScope {
     CollectionValue,
     MarketTrends,
     MovementHealth,
+    CalibreDatabase,
+    CalibreForm,
     Themes,
     Keybindings,
     FileDialog
@@ -1568,7 +2016,82 @@ static void CmdDeleteWatch(AppState& app) {
 static void CmdSubmitWatchForm(AppState& app) { SubmitWatchForm(app); }
 static void CmdBrowseImage(AppState& app) {
     if (!app.showAddWatch) OpenAddWatch(app);
-    OpenFileDialog(app);
+    OpenFileDialog(app, 0);
+}
+static void OpenCalibrePicker(AppState& app) {
+    app.showCalibrePicker = true;
+    app.calibrePickerFilter[0] = '\0';
+    app.calibrePickerSelection = 0;
+    app.calibrePickerFocusFilter = true;
+}
+static void CmdWatchFormPickCalibre(AppState& app) {
+    if (!app.showAddWatch) OpenAddWatch(app);
+    OpenCalibrePicker(app);
+}
+static void CmdShowCalibreDatabase(AppState& app) {
+    app.showCalibreDatabase = true;
+    RequestFocus(app, "Calibre Database");
+}
+static void CmdAddCalibre(AppState& app) { OpenAddCalibreForm(app); }
+static void CmdCalibreDatabaseEdit(AppState& app) {
+    OpenEditCalibreForm(app, FindCalibreIndex(app, app.selectedCalibreId));
+}
+static void CmdCalibreDatabaseDelete(AppState& app) {
+    if (FindCalibreIndex(app, app.selectedCalibreId) >= 0) {
+        app.calibreRequestDeleteConfirm = true;
+        app.showCalibreDatabase = true;
+    } else SetStatus(app, "No calibre selected to delete.");
+}
+static void CmdCalibreDatabaseFilter(AppState& app) {
+    app.calibreFocusFilter = true;
+    RequestFocus(app, "Calibre Database");
+}
+static void CmdCalibreDatabaseNewWatch(AppState& app) {
+    int idx = FindCalibreIndex(app, app.selectedCalibreId);
+    if (idx < 0) { SetStatus(app, "No calibre selected."); return; }
+    OpenAddWatch(app);
+    ApplyCalibreToWatchForm(app, idx);
+}
+static void CmdCalibreDatabasePrev(AppState& app) {
+    app.showCalibreDatabase = true;
+    ShiftCalibreSelection(app, -1);
+    RequestFocus(app, "Calibre Database");
+}
+static void CmdCalibreDatabaseNext(AppState& app) {
+    app.showCalibreDatabase = true;
+    ShiftCalibreSelection(app, 1);
+    RequestFocus(app, "Calibre Database");
+}
+static void CmdViewCalibrePayload(AppState& app) {
+    ShowCalibreInDatabase(app, app.palettePayload);
+}
+static void CmdNewWatchWithCalibrePayload(AppState& app) {
+    int idx = FindCalibreIndex(app, app.palettePayload);
+    if (idx < 0) { SetStatus(app, "Calibre no longer exists."); return; }
+    OpenAddWatch(app);
+    ApplyCalibreToWatchForm(app, idx);
+}
+static void CloseCalibreFormAndFocus(AppState& app) {
+    bool wasFromPicker = app.calibreFormFromPicker;
+    app.showCalibreForm = false;
+    app.calibreFormFromPicker = false;
+    ClearCalibreForm(app);
+    if (wasFromPicker && app.showAddWatch) RequestFocus(app, "AddWatch");
+    else if (app.showCalibreDatabase) RequestFocus(app, "Calibre Database");
+}
+static void CmdCalibreFormSubmit(AppState& app) {
+    if (app.showCalibreForm) SubmitCalibreForm(app);
+    else SetStatus(app, "No calibre form is open.");
+}
+static void CmdCalibreFormCancel(AppState& app) {
+    if (app.showCalibreForm) {
+        CloseCalibreFormAndFocus(app);
+        SetStatus(app, "Calibre form cancelled.");
+    } else SetStatus(app, "No calibre form is open.");
+}
+static void CmdCalibreFormBrowseImage(AppState& app) {
+    if (!app.showCalibreForm) OpenAddCalibreForm(app);
+    OpenFileDialog(app, 1);
 }
 static void CmdShowCollection(AppState& app) { app.showCollection = true; RequestFocus(app, "Collection"); }
 static void CmdShowJournal(AppState& app) {
@@ -1580,6 +2103,10 @@ static void CmdShowJournal(AppState& app) {
 static void CmdJournalPrevMonth(AppState& app) { ShiftJournalMonth(app, -1); }
 static void CmdJournalNextMonth(AppState& app) { ShiftJournalMonth(app, 1); }
 static void CmdJournalToday(AppState& app) { GoJournalToday(app); }
+static void CmdJournalFilterWorn(AppState& app) {
+    app.journalFocusWornFilter = true;
+    RequestFocus(app, "Journal");
+}
 static void CmdSave(AppState& app) { SaveCollection(app); SetStatus(app, "Collection saved."); }
 static void CmdShowKeybindings(AppState& app) { app.showKeybindings = true; RequestFocus(app, "Keybindings"); }
 static void CmdShowWatchDatabase(AppState& app) {
@@ -1757,12 +2284,25 @@ static const CommandItem kCommands[] = {
     { "Delete Watch",           "Delete the selected watch",         CmdDeleteWatch,              CommandScope::Collection },
     { "Save Watch Form",        "Submit Add/Edit Watch form",        CmdSubmitWatchForm,          CommandScope::AddWatch },
     { "Browse for Image",       "Open image file picker",            CmdBrowseImage,              CommandScope::AddWatch },
+    { "Watch Form: Pick Calibre from DB", "Choose caliber from Calibre Database", CmdWatchFormPickCalibre, CommandScope::AddWatch },
     { "Show Collection",        "Open the collection window",        CmdShowCollection,           CommandScope::Global },
     { "Show Journal",           "Open wear journal / calendar",      CmdShowJournal,              CommandScope::Global },
     { "Journal: Previous Month","Go back one month",                 CmdJournalPrevMonth,         CommandScope::Journal },
     { "Journal: Next Month",    "Go forward one month",              CmdJournalNextMonth,         CommandScope::Journal },
     { "Journal: Today",         "Jump to today",                     CmdJournalToday,             CommandScope::Journal },
+    { "Journal: Filter Watches","Filter the worn watches list",      CmdJournalFilterWorn,        CommandScope::Journal },
     { "Show Watch Database",    "Open editable watch data table",    CmdShowWatchDatabase,        CommandScope::Global },
+    { "Show Calibre Database",  "Open calibre / movement database",  CmdShowCalibreDatabase,      CommandScope::Global },
+    { "Add Calibre",            "Add a new calibre to the database", CmdAddCalibre,               CommandScope::Global },
+    { "Calibre Database: Edit Calibre",     "Edit the selected calibre",       CmdCalibreDatabaseEdit,       CommandScope::CalibreDatabase },
+    { "Calibre Database: Delete Calibre",   "Delete the selected calibre",     CmdCalibreDatabaseDelete,     CommandScope::CalibreDatabase },
+    { "Calibre Database: Previous Calibre", "Select previous calibre",         CmdCalibreDatabasePrev,       CommandScope::CalibreDatabase },
+    { "Calibre Database: Next Calibre",     "Select next calibre",             CmdCalibreDatabaseNext,       CommandScope::CalibreDatabase },
+    { "Calibre Database: Filter",           "Focus the calibre filter box",    CmdCalibreDatabaseFilter,      CommandScope::CalibreDatabase },
+    { "Calibre Database: New Watch with Calibre", "Create a watch using this calibre", CmdCalibreDatabaseNewWatch, CommandScope::CalibreDatabase },
+    { "Calibre Form: Save",                 "Save the calibre form",           CmdCalibreFormSubmit,         CommandScope::CalibreForm },
+    { "Calibre Form: Cancel",               "Close the calibre form",          CmdCalibreFormCancel,         CommandScope::CalibreForm },
+    { "Calibre Form: Browse Image",         "Browse for a calibre image",      CmdCalibreFormBrowseImage,     CommandScope::CalibreForm },
     { "Show Collection Trends", "Wear, case size, and style trends",  CmdShowCollectionTrends,     CommandScope::Global },
     { "Show Collection Value",  "Total watch collection value from paid prices", CmdShowCollectionValue, CommandScope::Global },
     { "Show Market Trends",     "Track retail/market prices over time", CmdShowMarketTrends,      CommandScope::Global },
@@ -1803,8 +2343,10 @@ static void DrawFileDialog(AppState& app) {
     ApplyPendingFocus(app, "Select Image##filedialog");
     if (ImGui::Begin("Select Image##filedialog", &app.showFileDialog)) {
         SetFocusedPanel(app, "FileDialog");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !app.showCommandPalette) {
             app.showFileDialog = false;
+            ImGui::End();
+            return;
         }
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
             if (ImGui::IsKeyPressed(ImGuiKey_L) && ImGui::GetIO().KeyCtrl) app.fileDialogFocusPath = true;
@@ -1836,8 +2378,14 @@ static void DrawFileDialog(AppState& app) {
 
         auto confirmFile = [&](const std::string& path) {
             app.fileDialogSelected = path;
-            snprintf(app.fImagePathBuf, sizeof(app.fImagePathBuf), "%s", path.c_str());
-            app.fImagePath = path;
+            if (app.fileDialogTarget == 1) {
+                snprintf(app.fCalImagePathBuf, sizeof(app.fCalImagePathBuf), "%s", path.c_str());
+                app.fCalImagePath = path;
+                app.fCalImageCleared = false;
+            } else {
+                snprintf(app.fImagePathBuf, sizeof(app.fImagePathBuf), "%s", path.c_str());
+                app.fImagePath = path;
+            }
             app.showFileDialog = false;
         };
 
@@ -1879,6 +2427,7 @@ static void DrawFileDialog(AppState& app) {
                 else { confirmFile(e.path().string()); }
             }
         }
+        if (!app.showFileDialog) { ImGui::EndChild(); ImGui::End(); return; }
 
         // Parent entry
         if (ImGui::Selectable(".. (parent)", false)) {
@@ -1910,8 +2459,10 @@ static void DrawFileDialog(AppState& app) {
                 if (isDir) { app.fileDialogDir = e.path(); RefreshFileDialog(app); }
                 else { confirmFile(e.path().string()); }
             }
+            if (!app.showFileDialog) break;
         }
         ImGui::EndChild();
+        if (!app.showFileDialog) { ImGui::End(); return; }
 
         // Selected path
         ImGui::Text("Selected:");
@@ -1950,16 +2501,23 @@ static void DrawAddWatchWindow(AppState& app) {
     ApplyPendingFocus(app, "AddWatch");
     if (ImGui::Begin(title, &app.showAddWatch)) {
         SetFocusedPanel(app, "AddWatch");
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !app.showFileDialog) {
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !app.showFileDialog && !app.showCalibrePicker && !app.showCommandPalette && !app.showCalibreForm && GImGui->OpenPopupStack.empty()) {
             if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
                 app.showAddWatch = false;
                 ClearForm(app);
+                ImGui::End();
+                return;
             }
             if (ImGui::GetIO().KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))) {
+                ConsumeNavActivation();
                 SubmitWatchForm(app);
+                if (!app.showAddWatch) { ImGui::End(); return; }
             }
-            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_B)) {
-                OpenFileDialog(app);
+            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_B) && !app.showCalibrePicker) {
+                OpenFileDialog(app, 0);
+            }
+            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K) && !app.showCalibrePicker) {
+                OpenCalibrePicker(app);
             }
         }
         if (app.formFocusBrand) {
@@ -1985,7 +2543,35 @@ static void DrawAddWatchWindow(AppState& app) {
             }
             ImGui::EndCombo();
         }
-        ImGui::InputText("Movement Caliber", app.fCaliber, sizeof(app.fCaliber));
+        ImGui::TextUnformatted("Movement Caliber");
+        ImGui::SameLine();
+        if (!app.fCaliberId.empty() && FindCalibre(app, app.fCaliberId)) {
+            ImGui::TextDisabled("(linked to Calibre Database)");
+        } else {
+            ImGui::TextDisabled("(ad-hoc text, or pick from DB - Ctrl+K)");
+        }
+        Calibre* linkedCal = FindCalibre(app, app.fCaliberId);
+        float calBtnW = ImGui::CalcTextSize("From DB...").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        float unlinkBtnW = linkedCal ? (ImGui::CalcTextSize("Unlink").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x) : 0.0f;
+        ImGui::SetNextItemWidth(std::max(100.0f, ImGui::GetContentRegionAvail().x - calBtnW - unlinkBtnW - ImGui::GetStyle().ItemSpacing.x));
+        if (ImGui::InputTextWithHint("##fCaliber", "Caliber e.g. NH35A, 3135, ETA 2824-2", app.fCaliber, sizeof(app.fCaliber))) {
+            // Manual typing switches to ad-hoc caliber text
+            app.fCaliberId.clear();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("From DB...##pickcal")) OpenCalibrePicker(app);
+        if (linkedCal) {
+            ImGui::SameLine();
+            if (ImGui::Button("Unlink##unlinkcal")) {
+                app.fCaliberId.clear();
+                SetStatus(app, "Calibre unlinked; using ad-hoc text.");
+            }
+            ImGui::TextDisabled("%s", CalibreListLabel(*linkedCal).c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Open in DB##openlinkedcal")) {
+                ShowCalibreInDatabase(app, linkedCal->id);
+            }
+        }
         ImGui::InputText("Case Size", app.fCaseSize, sizeof(app.fCaseSize));
         ImGui::InputText("Case Height", app.fCaseHeight, sizeof(app.fCaseHeight));
         ImGui::InputText("Lug to Lug", app.fLugToLug, sizeof(app.fLugToLug));
@@ -2013,7 +2599,7 @@ static void DrawAddWatchWindow(AppState& app) {
         ImGui::InputText("##ImagePath", app.fImagePathBuf, sizeof(app.fImagePathBuf));
         ImGui::SameLine();
         if (ImGui::Button("Browse...")) {
-            OpenFileDialog(app);
+            OpenFileDialog(app, 0);
         }
         ImGui::SameLine();
         if (ImGui::Button("Use Path")) {
@@ -2030,6 +2616,7 @@ static void DrawAddWatchWindow(AppState& app) {
         ImGui::Separator();
         if (ImGui::Button(app.editing ? "Save Changes" : "Add to Collection")) {
             SubmitWatchForm(app);
+            if (!app.showAddWatch) { ImGui::End(); return; }
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) {
@@ -2038,8 +2625,658 @@ static void DrawAddWatchWindow(AppState& app) {
         }
     }
     ImGui::End();
+}
 
-    DrawFileDialog(app);
+static void CalibreDetailRow(const char* label, const std::string& value) {
+    if (value.empty()) return;
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::TextDisabled("%s", label);
+    ImGui::TableNextColumn();
+    ImGui::TextWrapped("%s", value.c_str());
+}
+
+static void DrawCalibreImageFit(const Calibre& c, float maxW, float maxH) {
+    if (!c.texture || c.imageWidth <= 0 || c.imageHeight <= 0) return;
+    float scale = std::min(maxW / (float)c.imageWidth, maxH / (float)c.imageHeight);
+    float dispW = std::max(1.0f, (float)c.imageWidth * scale);
+    float dispH = std::max(1.0f, (float)c.imageHeight * scale);
+    ImGui::Image((ImTextureID)(intptr_t)c.texture, ImVec2(dispW, dispH));
+}
+
+static void DrawCalibreDatabaseWindow(AppState& app) {
+    if (!app.showCalibreDatabase) {
+        ClosePopupByNameIfOpen("Confirm Delete Calibre");
+        return;
+    }
+    if (app.calibreTypeFilter < 0 || app.calibreTypeFilter > kMovementTypeCount) app.calibreTypeFilter = 0;
+    std::vector<int> filtered = FilteredCalibreIndices(app, Trim(app.calibreFilter), app.calibreTypeFilter);
+
+    ImGui::SetNextWindowSize(ImVec2(1140, 720), ImGuiCond_FirstUseEver);
+    ApplyPendingFocus(app, "Calibre Database");
+    if (ImGui::Begin("Calibre Database", &app.showCalibreDatabase)) {
+        SetFocusedPanel(app, "CalibreDatabase");
+        bool modalsClear = !app.showFileDialog && !app.showCalibreForm && !app.showCalibrePicker
+            && !app.showCommandPalette && GImGui->OpenPopupStack.empty();
+
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && modalsClear) {
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::GetIO().WantTextInput) {
+                app.showCalibreDatabase = false;
+                app.calibreRequestDeleteConfirm = false;
+                ImGui::End();
+                return;
+            }
+            if (!ImGui::GetIO().WantTextInput) {
+                int pos = -1;
+                for (int i = 0; i < (int)filtered.size(); ++i)
+                    if (app.calibres[filtered[i]].id == app.selectedCalibreId) { pos = i; break; }
+                if (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+                    if (!filtered.empty()) {
+                        int next = (pos < 0) ? 0 : std::min(pos + 1, (int)filtered.size() - 1);
+                        app.selectedCalibreId = app.calibres[filtered[next]].id;
+                    }
+                } else if (ImGui::IsKeyPressed(ImGuiKey_K) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+                    if (!filtered.empty()) {
+                        int next = (pos < 0) ? 0 : std::max(pos - 1, 0);
+                        app.selectedCalibreId = app.calibres[filtered[next]].id;
+                    }
+                } else if (ImGui::IsKeyPressed(ImGuiKey_G) && !ImGui::GetIO().KeyShift) {
+                    if (!filtered.empty()) app.selectedCalibreId = app.calibres[filtered.front()].id;
+                } else if (ImGui::IsKeyPressed(ImGuiKey_G) && ImGui::GetIO().KeyShift) {
+                    if (!filtered.empty()) app.selectedCalibreId = app.calibres[filtered.back()].id;
+                } else if (ImGui::IsKeyPressed(ImGuiKey_Slash)) {
+                    app.calibreFocusFilter = true;
+                } else if (ImGui::IsKeyPressed(ImGuiKey_N)) {
+                    OpenAddCalibreForm(app);
+                } else if (pos >= 0) {
+                    if (ImGui::IsKeyPressed(ImGuiKey_E)) {
+                        OpenEditCalibreForm(app, filtered[pos]);
+                    } else if (ImGui::IsKeyPressed(ImGuiKey_X) || ImGui::IsKeyPressed(ImGuiKey_Delete)) {
+                        app.calibreRequestDeleteConfirm = true;
+                    }
+                }
+            }
+        }
+
+        // Toolbar
+        if (ImGui::Button("Add Calibre")) OpenAddCalibreForm(app);
+        ImGui::SameLine();
+        int selCalIdx = FindCalibreIndex(app, app.selectedCalibreId);
+        if (selCalIdx >= 0 && std::find(filtered.begin(), filtered.end(), selCalIdx) == filtered.end()) selCalIdx = -1;
+        if (selCalIdx < 0) ImGui::BeginDisabled();
+        if (ImGui::Button("Edit##caldb")) OpenEditCalibreForm(app, selCalIdx);
+        ImGui::SameLine();
+        if (ImGui::Button("Delete##caldb")) app.calibreRequestDeleteConfirm = true;
+        ImGui::SameLine();
+        if (ImGui::Button("New Watch with Calibre##caldb")) {
+            OpenAddWatch(app);
+            ApplyCalibreToWatchForm(app, selCalIdx);
+        }
+        if (selCalIdx < 0) ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::TextDisabled("j/k navigate, e edit, n new, / filter");
+
+        // Filter row
+        float clearW = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+        float typeW = 170.0f + ImGui::GetStyle().ItemSpacing.x;
+        ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - clearW - typeW - 110.0f));
+        if (app.calibreFocusFilter) { ImGui::SetKeyboardFocusHere(); app.calibreFocusFilter = false; }
+        ImGui::InputTextWithHint("##caldbfilter", "Filter by name, maker, type, specs, complications, notes...", app.calibreFilter, sizeof(app.calibreFilter));
+        ImGui::SameLine();
+        if (ImGui::Button("Clear##caldbfilter")) app.calibreFilter[0] = '\0';
+        ImGui::SameLine();
+        const char* typePreview = app.calibreTypeFilter == 0 ? "All Movements" : kMovementTypes[app.calibreTypeFilter - 1];
+        ImGui::SetNextItemWidth(170.0f);
+        if (ImGui::BeginCombo("##caldbtype", typePreview)) {
+            if (ImGui::Selectable("All Movements", app.calibreTypeFilter == 0)) app.calibreTypeFilter = 0;
+            for (int i = 0; i < kMovementTypeCount; ++i) {
+                bool isSel = (app.calibreTypeFilter == i + 1);
+                if (ImGui::Selectable(kMovementTypes[i], isSel)) app.calibreTypeFilter = i + 1;
+                if (isSel) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%zu of %zu)", filtered.size(), app.calibres.size());
+
+        ImGui::Separator();
+
+        // Keep selection valid / auto-select first filtered item
+        selCalIdx = FindCalibreIndex(app, app.selectedCalibreId);
+        if ((selCalIdx < 0 || std::find(filtered.begin(), filtered.end(), selCalIdx) == filtered.end()) && !filtered.empty()) {
+            selCalIdx = filtered.front();
+            app.selectedCalibreId = app.calibres[selCalIdx].id;
+        }
+
+        std::vector<int> watchCounts(app.calibres.size(), 0);
+        for (const auto& w : app.watches) {
+            int ci = FindCalibreIndex(app, w.caliberId);
+            if (ci >= 0) watchCounts[ci]++;
+        }
+
+        // Left: table of calibres
+        ImGuiTableFlags leftFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY
+            | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_Resizable;
+        if (ImGui::BeginTable("##caldblist", 4, leftFlags, ImVec2(420, 0))) {
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableSetupColumn("Calibre", ImGuiTableColumnFlags_WidthStretch, 1.3f);
+            ImGui::TableSetupColumn("Maker", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 82.0f);
+            ImGui::TableSetupColumn("Watches", ImGuiTableColumnFlags_WidthFixed, 52.0f);
+            ImGui::TableHeadersRow();
+            for (int ci : filtered) {
+                const Calibre& c = app.calibres[ci];
+                bool isSel = (app.selectedCalibreId == c.id);
+                ImGui::PushID(c.id.c_str());
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                std::string rowLabel = (c.name.empty() ? "(unnamed)" : c.name) + "##row";
+                if (ImGui::Selectable(rowLabel.c_str(), isSel, ImGuiSelectableFlags_SpanAllColumns)) {
+                    app.selectedCalibreId = c.id;
+                    selCalIdx = ci;
+                }
+                if (modalsClear && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    app.selectedCalibreId = c.id;
+                    OpenEditCalibreForm(app, ci);
+                }
+                if (isSel && modalsClear && !ImGui::GetIO().WantTextInput &&
+                    (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_K) ||
+                     ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow))) {
+                    ImGui::SetScrollHereY(0.5f);
+                }
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(c.manufacturer.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(c.movementType.c_str());
+                ImGui::TableNextColumn();
+                if (watchCounts[ci] > 0) ImGui::Text("%d", watchCounts[ci]);
+                else ImGui::TextDisabled("-");
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        } else {
+            // Keep table scroll child height if BeginTable returned false
+        }
+        ImGui::SameLine();
+
+        // Right: detail pane
+        ImGui::BeginChild("##caldetails", ImVec2(0, 0), true);
+        selCalIdx = FindCalibreIndex(app, app.selectedCalibreId);
+        if (selCalIdx >= 0 && std::find(filtered.begin(), filtered.end(), selCalIdx) == filtered.end()) selCalIdx = -1;
+        if (selCalIdx < 0) {
+            if (app.calibres.empty()) {
+                ImGui::TextDisabled("The Calibre Database is empty.");
+                ImGui::TextDisabled("Store movement reference data and images here, then pick calibres when adding watches.");
+                ImGui::Spacing();
+                if (ImGui::Button("Add First Calibre")) OpenAddCalibreForm(app);
+            } else {
+                ImGui::TextDisabled("No calibres match the current filter.");
+            }
+        } else {
+            const Calibre& c = app.calibres[selCalIdx];
+            ImGui::Text("%s", c.name.c_str());
+            if (!c.manufacturer.empty()) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("- %s", c.manufacturer.c_str());
+            }
+            if (!c.movementType.empty()) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("[%s]", c.movementType.c_str());
+            }
+
+            if (ImGui::Button("Edit##caldet")) OpenEditCalibreForm(app, selCalIdx);
+            ImGui::SameLine();
+            if (ImGui::Button("New Watch##caldet")) {
+                OpenAddWatch(app);
+                ApplyCalibreToWatchForm(app, selCalIdx);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Copy Name##caldet")) {
+                ImGui::SetClipboardText(c.name.c_str());
+                SetStatus(app, "Copied calibre name to clipboard.");
+            }
+            ImGui::Separator();
+
+            if (ImGui::BeginTable("##caldetsplit", 2, ImGuiTableFlags_SizingStretchProp)) {
+                ImGui::TableSetupColumn("specs", ImGuiTableColumnFlags_WidthStretch, 1.35f);
+                ImGui::TableSetupColumn("img", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                if (ImGui::BeginTable("##calspecs", 2, ImGuiTableFlags_SizingStretchProp)) {
+                    ImGui::TableSetupColumn("k", ImGuiTableColumnFlags_WidthFixed, 125.0f);
+                    ImGui::TableSetupColumn("v", ImGuiTableColumnFlags_WidthStretch);
+                    CalibreDetailRow("Aliases / Base", c.aliases);
+                    CalibreDetailRow("Movement Type", c.movementType);
+                    CalibreDetailRow("Origin", c.origin);
+                    CalibreDetailRow("Production Years", c.productionYears);
+                    CalibreDetailRow("Diameter", c.diameter);
+                    CalibreDetailRow("Height / Thick.", c.height);
+                    CalibreDetailRow("Jewels", c.jewels);
+                    CalibreDetailRow("Frequency / Beat", c.frequency);
+                    CalibreDetailRow("Accuracy", c.accuracy);
+                    CalibreDetailRow("Lift Angle", c.liftAngle);
+                    CalibreDetailRow("Power / Batt. Life", c.powerReserve);
+                    CalibreDetailRow("Winding / Drive", c.winding);
+                    CalibreDetailRow("Escapement", c.escapement);
+                    CalibreDetailRow("Battery / Cell", c.battery);
+                    CalibreDetailRow("Service Interval", c.serviceInterval);
+                    ImGui::EndTable();
+                }
+                if (!c.complications.empty()) {
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("Complications");
+                    ImGui::TextWrapped("%s", c.complications.c_str());
+                }
+                if (!c.features.empty()) {
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("Features");
+                    ImGui::TextWrapped("%s", c.features.c_str());
+                }
+                if (!c.extraSpecs.empty()) {
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("Additional Specs");
+                    ImGui::TextWrapped("%s", c.extraSpecs.c_str());
+                }
+                if (!c.notes.empty()) {
+                    ImGui::Spacing();
+                    ImGui::TextDisabled("Notes");
+                    ImGui::TextWrapped("%s", c.notes.c_str());
+                }
+
+                ImGui::TableNextColumn();
+                if (c.texture && c.imageWidth > 0 && c.imageHeight > 0) {
+                    float availW = std::max(60.0f, ImGui::GetContentRegionAvail().x - 10.0f);
+                    DrawCalibreImageFit(c, availW, 380.0f);
+                    ImGui::TextDisabled("%dx%d  |  %s", c.imageWidth, c.imageHeight, c.imagePath.c_str());
+                } else if (!c.imagePath.empty()) {
+                    ImGui::TextDisabled("Image file missing:\n%s", c.imagePath.c_str());
+                } else {
+                    ImGui::TextDisabled("No image stored for this calibre.");
+                    ImGui::TextDisabled("Use Edit to attach movement photos or diagrams.");
+                }
+                ImGui::EndTable();
+            }
+
+            // Watches using this calibre
+            ImGui::Spacing();
+            ImGui::SeparatorText("Watches Using This Calibre");
+            std::vector<int> linkedWatches, adHocMatches;
+            for (int i = 0; i < (int)app.watches.size(); ++i) {
+                const Watch& w = app.watches[i];
+                if (w.caliberId == c.id) linkedWatches.push_back(i);
+                else if (w.caliberId.empty() && !c.name.empty() && ToLower(Trim(w.caliber)) == ToLower(Trim(c.name)))
+                    adHocMatches.push_back(i);
+            }
+            if (linkedWatches.empty()) {
+                ImGui::TextDisabled("No watches are linked to this calibre yet.");
+            } else {
+                for (int wi : linkedWatches) {
+                    std::string lbl = WatchLabel(app.watches[wi]) + "##calw" + app.watches[wi].id;
+                    if (ImGui::TextLink(lbl.c_str())) {
+                        app.selectedIndex = wi;
+                        app.showCollection = true;
+                        RequestFocus(app, "Collection");
+                    }
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(%s)", app.watches[wi].movement.empty() ? "-" : app.watches[wi].movement.c_str());
+                }
+            }
+            if (!adHocMatches.empty()) {
+                ImGui::TextDisabled("%d watch(es) have matching ad-hoc caliber text \"%s\".", (int)adHocMatches.size(), c.name.c_str());
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Link Them")) {
+                    for (int wi : adHocMatches) app.watches[wi].caliberId = c.id;
+                    SaveCollection(app);
+                    SetStatus(app, "Linked matching ad-hoc watches to " + c.name + ".");
+                }
+            }
+        }
+        ImGui::EndChild();
+
+        // Delete confirmation modal
+        if (app.calibreRequestDeleteConfirm) {
+            if (FindCalibreIndex(app, app.selectedCalibreId) >= 0) ImGui::OpenPopup("Confirm Delete Calibre");
+            app.calibreRequestDeleteConfirm = false;
+        }
+        if (ImGui::BeginPopupModal("Confirm Delete Calibre", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+            int di = FindCalibreIndex(app, app.selectedCalibreId);
+            if (di < 0) {
+                ImGui::CloseCurrentPopup();
+            } else {
+                const Calibre& dc = app.calibres[di];
+                int linkedCount = 0;
+                for (const auto& w : app.watches) if (w.caliberId == dc.id) linkedCount++;
+                ImGui::TextWrapped("Delete calibre \"%s\" from the Calibre Database?", dc.name.c_str());
+                if (linkedCount > 0)
+                    ImGui::TextWrapped("%d linked watch(es) will keep their caliber text as ad-hoc values.", linkedCount);
+                ImGui::TextUnformatted("This cannot be undone.");
+                ImGui::Separator();
+                bool modalFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+                ImGuiID cancelBtnId = ImGui::GetID("Cancel##confirmcaldel");
+                bool focusOnCancel = (ImGui::GetCurrentContext()->NavId == cancelBtnId);
+                bool acceptKey = modalFocused && !ImGui::IsWindowAppearing() && !focusOnCancel &&
+                    ImGui::IsKeyPressed(ImGuiKey_Enter, false) && !ImGui::GetIO().WantTextInput;
+                if (ImGui::Button("Delete##confirmcaldel", ImVec2(120, 0)) || acceptKey) {
+                    int delIdx = FindCalibreIndex(app, app.selectedCalibreId);
+                    if (delIdx >= 0) DeleteCalibre(app, delIdx);
+                    ImGui::CloseCurrentPopup();
+                    RequestFocus(app, "Calibre Database");
+                }
+                ImGui::SameLine();
+                bool cancelKey = modalFocused && !ImGui::IsWindowAppearing() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+                if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+                if (ImGui::Button("Cancel##confirmcaldel", ImVec2(120, 0)) || cancelKey) {
+                    ImGui::CloseCurrentPopup();
+                    RequestFocus(app, "Calibre Database");
+                }
+            }
+            ImGui::EndPopup();
+        }
+    } else {
+        ClosePopupByNameIfOpen("Confirm Delete Calibre");
+    }
+    ImGui::End();
+}
+
+static void DrawCalibreFormWindow(AppState& app) {
+    if (!app.showCalibreForm) return;
+    ImGui::SetNextWindowSize(ImVec2(680, 780), ImGuiCond_FirstUseEver);
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ApplyPendingFocus(app, "CalibreForm");
+    const char* title = app.editingCalibre ? "Edit Calibre###CalibreForm" : "Add Calibre###CalibreForm";
+    if (ImGui::Begin(title, &app.showCalibreForm)) {
+        SetFocusedPanel(app, "CalibreForm");
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !app.showFileDialog && !app.showCommandPalette && !app.showCalibrePicker && GImGui->OpenPopupStack.empty()) {
+            if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                CloseCalibreFormAndFocus(app);
+                ImGui::End();
+                return;
+            }
+            if (ImGui::GetIO().KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))) {
+                ConsumeNavActivation();
+                SubmitCalibreForm(app);
+                if (!app.showCalibreForm) { ImGui::End(); return; }
+            }
+            if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_B, false)) {
+                OpenFileDialog(app, 1);
+            }
+        }
+
+        auto calInput = [](const char* label, char* buf, size_t size, const char* hint = nullptr) {
+            if (hint) {
+                ImGui::SetNextItemWidth(std::max(140.0f, ImGui::GetContentRegionAvail().x * 0.55f));
+                ImGui::InputText(label, buf, size);
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", hint);
+            } else {
+                ImGui::SetNextItemWidth(-1);
+                ImGui::InputText(label, buf, size);
+            }
+        };
+
+        ImGui::SeparatorText("Identification");
+        if (app.calibreFocusName) { ImGui::SetKeyboardFocusHere(); app.calibreFocusName = false; }
+        calInput("Caliber Name / No.##cal", app.fCalName, sizeof(app.fCalName), "(e.g. NH35A, Cal. 3135)");
+        calInput("Manufacturer / Maker##cal", app.fCalManufacturer, sizeof(app.fCalManufacturer), "(e.g. Seiko, ETA, Rolex)");
+        ImGui::SetNextItemWidth(std::max(140.0f, ImGui::GetContentRegionAvail().x * 0.55f));
+        const char* mtPreview = app.fCalMovementType[0] ? app.fCalMovementType : "(Unspecified)";
+        if (ImGui::BeginCombo("Movement Type##cal", mtPreview)) {
+            if (ImGui::Selectable("(Unspecified)", app.fCalMovementType[0] == '\0'))
+                app.fCalMovementType[0] = '\0';
+            for (int i = 0; i < kMovementTypeCount; ++i) {
+                bool isSel = (strcmp(app.fCalMovementType, kMovementTypes[i]) == 0);
+                if (ImGui::Selectable(kMovementTypes[i], isSel))
+                    snprintf(app.fCalMovementType, sizeof(app.fCalMovementType), "%s", kMovementTypes[i]);
+                if (isSel) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        calInput("Aliases / Equivalents##cal", app.fCalAliases, sizeof(app.fCalAliases), "(base calibre, related models)");
+        calInput("Origin##cal", app.fCalOrigin, sizeof(app.fCalOrigin), "(country of design / manufacture)");
+        calInput("Production Years##cal", app.fCalProductionYears, sizeof(app.fCalProductionYears), "(e.g. 1977-present)");
+
+        ImGui::SeparatorText("Dimensions, Performance & Construction");
+        calInput("Diameter##cal", app.fCalDiameter, sizeof(app.fCalDiameter), "(e.g. 27.3 mm)");
+        calInput("Height / Thickness##cal", app.fCalHeight, sizeof(app.fCalHeight), "(e.g. 5.3 mm)");
+        calInput("Jewels##cal", app.fCalJewels, sizeof(app.fCalJewels), "(e.g. 24)");
+        calInput("Frequency / Beat Rate##cal", app.fCalFrequency, sizeof(app.fCalFrequency), "(e.g. 21600 vph / 3 Hz, 32768 Hz)");
+        calInput("Accuracy##cal", app.fCalAccuracy, sizeof(app.fCalAccuracy), "(e.g. -20/+40 s/day, +/-15 s/mo)");
+        calInput("Lift Angle##cal", app.fCalLiftAngle, sizeof(app.fCalLiftAngle), "(degrees, for timegrapher)");
+        calInput("Power Reserve / Battery Life##cal", app.fCalPowerReserve, sizeof(app.fCalPowerReserve), "(e.g. 41 h, 10 years)");
+        calInput("Winding / Drive##cal", app.fCalWinding, sizeof(app.fCalWinding), "(manual, bidirectional rotor, quartz stepper...)");
+        calInput("Escapement / Regulation##cal", app.fCalEscapement, sizeof(app.fCalEscapement), "(e.g. Swiss lever, free-sprung balance)");
+        calInput("Battery / Cell##cal", app.fCalBattery, sizeof(app.fCalBattery), "(for quartz/solar, e.g. SR626SW, MT920)");
+        calInput("Service Interval##cal", app.fCalServiceInterval, sizeof(app.fCalServiceInterval), "(e.g. 5-7 years)");
+
+        ImGui::SeparatorText("Complications, Features & Notes");
+        ImGui::InputTextMultiline("Complications##cal", app.fCalComplications, sizeof(app.fCalComplications), ImVec2(-1, 60));
+        ImGui::InputTextMultiline("Features##cal", app.fCalFeatures, sizeof(app.fCalFeatures), ImVec2(-1, 60));
+        ImGui::InputTextMultiline("Extra Specs##cal", app.fCalExtraSpecs, sizeof(app.fCalExtraSpecs), ImVec2(-1, 70));
+        ImGui::SameLine();
+        ImGui::TextDisabled("(any other specs)");
+        ImGui::InputTextMultiline("Notes##cal", app.fCalNotes, sizeof(app.fCalNotes), ImVec2(-1, 80));
+
+        ImGui::SeparatorText("Image");
+        if (!app.fCalExistingImage.empty() && !app.fCalImageCleared) {
+            ImGui::Text("Current: %s", app.fCalExistingImage.c_str());
+            if (app.fCalImagePath.empty() && app.fCalEditingId.size() > 0) {
+                Calibre* existing = FindCalibre(app, app.fCalEditingId);
+                if (existing && existing->texture && existing->imageWidth > 0 && existing->imageHeight > 0) {
+                    DrawCalibreImageFit(*existing, std::max(80.0f, ImGui::GetContentRegionAvail().x - 20.0f), 160.0f);
+                }
+            }
+        }
+        ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x - 230.0f));
+        ImGui::InputText("##CalImagePath", app.fCalImagePathBuf, sizeof(app.fCalImagePathBuf));
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...##calimg")) OpenFileDialog(app, 1);
+        ImGui::SameLine();
+        if (ImGui::Button("Use Path##calimg")) {
+            app.fCalImagePath = Trim(app.fCalImagePathBuf);
+            app.fCalImageCleared = false;
+            if (app.fCalImagePath.empty()) SetStatus(app, "No image path entered.");
+            else SetStatus(app, "Calibre image path set.");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Clear##calimg")) {
+            app.fCalImageCleared = true;
+            app.fCalImagePath.clear();
+            memset(app.fCalImagePathBuf, 0, sizeof(app.fCalImagePathBuf));
+        }
+        ImGui::TextDisabled("Browse or paste a path. Image is copied into data/images and embedded on save.");
+        if (!app.fCalImagePath.empty()) ImGui::TextWrapped("Selected: %s", app.fCalImagePath.c_str());
+
+        ImGui::Separator();
+        if (ImGui::Button(app.editingCalibre ? "Save Changes##calform" : "Add Calibre##calform")) {
+            SubmitCalibreForm(app);
+            if (!app.showCalibreForm) { ImGui::End(); return; }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel##calform")) {
+            CloseCalibreFormAndFocus(app);
+            ImGui::End();
+            return;
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("Ctrl+Enter save, Ctrl+B image, Esc cancel");
+    }
+    ImGui::End();
+}
+
+static void DrawCalibrePickerWindow(AppState& app) {
+    if (!app.showCalibrePicker) {
+        ClosePopupByNameIfOpen("Pick Calibre");
+        return;
+    }
+    ImGui::OpenPopup("Pick Calibre");
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(800, 540), ImGuiCond_Appearing);
+
+    if (ImGui::BeginPopupModal("Pick Calibre", &app.showCalibrePicker, ImGuiWindowFlags_NoMove)) {
+        bool paletteOpen = app.showCommandPalette;
+
+        std::vector<int> filtered = FilteredCalibreIndices(app, Trim(app.calibrePickerFilter), 0);
+        app.calibrePickerSelection = std::clamp(app.calibrePickerSelection, 0, std::max(0, (int)filtered.size() - 1));
+
+        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !paletteOpen && !app.showFileDialog) {
+            app.showCalibrePicker = false;
+            ImGui::CloseCurrentPopup();
+            RequestFocus(app, "AddWatch");
+            ImGui::EndPopup();
+            return;
+        }
+
+        if (ImGui::IsWindowAppearing() || app.calibrePickerFocusFilter) {
+            ImGui::SetKeyboardFocusHere();
+            app.calibrePickerFocusFilter = false;
+        }
+        float clearW = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2.0f + ImGui::GetStyle().ItemSpacing.x;
+        ImGui::SetNextItemWidth(std::max(100.0f, ImGui::GetContentRegionAvail().x - clearW));
+        bool enterPressed = ImGui::InputTextWithHint("##calpickfilter", "Search calibres (name, maker, type, aliases, specs)...",
+            app.calibrePickerFilter, sizeof(app.calibrePickerFilter), ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if (ImGui::Button("Clear##calpickfilter")) {
+            app.calibrePickerFilter[0] = '\0';
+            app.calibrePickerFocusFilter = true;
+        }
+
+        // Recompute after Clear / typing and clamp selection
+        filtered = FilteredCalibreIndices(app, Trim(app.calibrePickerFilter), 0);
+        app.calibrePickerSelection = std::clamp(app.calibrePickerSelection, 0, std::max(0, (int)filtered.size() - 1));
+
+        bool textActive = ImGui::GetIO().WantTextInput;
+        if (!paletteOpen) {
+            if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, false) || (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_N, false)))
+                app.calibrePickerSelection = std::min(app.calibrePickerSelection + 1, std::max(0, (int)filtered.size() - 1));
+            if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, false) || (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_P, false)))
+                app.calibrePickerSelection = std::max(app.calibrePickerSelection - 1, 0);
+            if (!textActive) {
+                if (ImGui::IsKeyPressed(ImGuiKey_J, false)) app.calibrePickerSelection = std::min(app.calibrePickerSelection + 1, std::max(0, (int)filtered.size() - 1));
+                if (ImGui::IsKeyPressed(ImGuiKey_K, false)) app.calibrePickerSelection = std::max(app.calibrePickerSelection - 1, 0);
+            }
+        }
+
+        auto applyCalibreAtSelection = [&]() {
+            if (!app.showCalibrePicker) return;
+            if (app.calibrePickerSelection >= 0 && app.calibrePickerSelection < (int)filtered.size()) {
+                ApplyCalibreToWatchForm(app, filtered[app.calibrePickerSelection]);
+                SetStatus(app, "Selected calibre: " + Trim(app.fCaliber));
+            }
+            app.showCalibrePicker = false;
+            ImGui::CloseCurrentPopup();
+            RequestFocus(app, "AddWatch");
+        };
+
+        bool modalEnterKey = !enterPressed && ImGui::IsKeyPressed(ImGuiKey_Enter, false) && !paletteOpen &&
+            GImGui->NavActivateDownId == 0 && GImGui->OpenPopupStack.Size == 1 &&
+            ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+        if ((enterPressed || modalEnterKey) && !filtered.empty()) {
+            applyCalibreAtSelection();
+            if (!app.showCalibrePicker) { ImGui::EndPopup(); return; }
+        }
+
+        ImGui::TextDisabled("%zu calibres match. Up/Down + Enter to pick, or double-click a row.", filtered.size());
+        ImGui::Separator();
+
+        ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
+        if (ImGui::BeginTable("##calpicktable", 4, flags, ImVec2(0, 330))) {
+            ImGui::TableSetupColumn("##thumb", ImGuiTableColumnFlags_WidthFixed, 40.0f);
+            ImGui::TableSetupColumn("Calibre", ImGuiTableColumnFlags_WidthStretch, 1.3f);
+            ImGui::TableSetupColumn("Maker", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+            ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+            ImGui::TableHeadersRow();
+            for (int pos = 0; pos < (int)filtered.size(); ++pos) {
+                const Calibre& c = app.calibres[filtered[pos]];
+                bool isSel = (pos == app.calibrePickerSelection);
+                ImGui::PushID(c.id.c_str());
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                std::string selLabel = "##pickrow";
+                if (ImGui::Selectable(selLabel.c_str(), isSel, ImGuiSelectableFlags_SpanAllColumns)) {
+                    app.calibrePickerSelection = pos;
+                }
+                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
+                    app.calibrePickerSelection = pos;
+                    applyCalibreAtSelection();
+                    ImGui::PopID();
+                    break;
+                }
+                if (isSel && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY(0.5f);
+                if (isSel && (ImGui::IsKeyPressed(ImGuiKey_J, false) || ImGui::IsKeyPressed(ImGuiKey_K, false) ||
+                              ImGui::IsKeyPressed(ImGuiKey_UpArrow, false) || ImGui::IsKeyPressed(ImGuiKey_DownArrow, false))) {
+                    ImGui::SetScrollHereY(0.5f);
+                }
+                ImGui::TableNextColumn();
+                if (c.texture && c.imageWidth > 0 && c.imageHeight > 0) {
+                    DrawCalibreImageFit(c, 28.0f, 26.0f);
+                    ImGui::SameLine();
+                } else {
+                    ImGui::TextDisabled("[ ]");
+                    ImGui::SameLine();
+                }
+                ImGui::TextUnformatted(c.name.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(c.manufacturer.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(c.movementType.c_str());
+                ImGui::PopID();
+            }
+            if (filtered.empty()) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextDisabled(app.calibres.empty() ? "No calibres in database yet." : "No calibres match your search.");
+            }
+            ImGui::EndTable();
+        }
+        if (!app.showCalibrePicker) { ImGui::EndPopup(); return; }
+
+        ImGui::Separator();
+        if (!filtered.empty()) {
+            if (ImGui::Button("Use Selected##calpick")) {
+                applyCalibreAtSelection();
+                if (!app.showCalibrePicker) { ImGui::EndPopup(); return; }
+            }
+            ImGui::SameLine();
+        }
+        std::string filterText = Trim(app.calibrePickerFilter);
+        if (!filterText.empty() && app.showAddWatch) {
+            if (ImGui::Button("Use as Ad-hoc Text##calpick")) {
+                snprintf(app.fCaliber, sizeof(app.fCaliber), "%s", filterText.c_str());
+                app.fCaliberId.clear();
+                app.showCalibrePicker = false;
+                ImGui::CloseCurrentPopup();
+                RequestFocus(app, "AddWatch");
+                SetStatus(app, "Using ad-hoc caliber: " + filterText);
+                ImGui::EndPopup();
+                return;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Set Movement Caliber to \"%s\" without linking to DB", filterText.c_str());
+            ImGui::SameLine();
+        }
+        if (ImGui::Button("New Calibre...##calpick")) {
+            std::string seedName = filterText;
+            std::string seedType = app.showAddWatch ? Trim(app.fMovementType) : std::string();
+            app.showCalibrePicker = false;
+            ImGui::CloseCurrentPopup();
+            OpenAddCalibreForm(app, seedName, seedType);
+            app.calibreFormFromPicker = app.showAddWatch;
+            ImGui::EndPopup();
+            return;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel##calpick")) {
+            app.showCalibrePicker = false;
+            ImGui::CloseCurrentPopup();
+            if (app.showAddWatch) RequestFocus(app, "AddWatch");
+            ImGui::EndPopup();
+            return;
+        }
+        ImGui::EndPopup();
+    } else {
+        app.showCalibrePicker = false;
+    }
 }
 
 static void DrawCollectionWindow(AppState& app) {
@@ -2145,6 +3382,18 @@ static void DrawCollectionWindow(AppState& app) {
             if (!w.style.empty())     { ImGui::Text("Style:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.style.c_str()); }
             if (!w.movement.empty())  { ImGui::Text("Movement Type:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.movement.c_str()); }
             if (!w.caliber.empty())   { ImGui::Text("Movement Caliber:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.caliber.c_str()); }
+            if (!w.caliberId.empty()) {
+                Calibre* lc = FindCalibre(app, w.caliberId);
+                if (lc) {
+                    if (ImGui::SmallButton("View Calibre in Calibre Database")) {
+                        ShowCalibreInDatabase(app, lc->id);
+                    }
+                    if (lc->texture && lc->imageWidth > 0 && lc->imageHeight > 0) {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("(image in DB)");
+                    }
+                }
+            }
             if (!w.battery.empty())   { ImGui::Text("Battery:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.battery.c_str()); }
             if (!w.caseSize.empty())  { ImGui::Text("Case Size:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.caseSize.c_str()); }
             if (!w.caseHeight.empty()) { ImGui::Text("Case Height:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.caseHeight.c_str()); }
@@ -2238,6 +3487,21 @@ static void DbMovementCell(AppState& app, Watch& w) {
     ImGui::PopID();
 }
 
+static void DbCaliberCell(AppState& app, Watch& w) {
+    ImGui::PushID("caliber");
+    Calibre* linked = FindCalibre(app, w.caliberId);
+    ImGui::InputText("##dbcellcal", &w.caliber);
+    if (ImGui::IsItemHovered() && linked) {
+        ImGui::SetTooltip("Linked to Calibre Database: %s\nEditing text here unlinks and makes it ad-hoc.", linked->name.c_str());
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        Calibre* lc = FindCalibre(app, w.caliberId);
+        if (lc && w.caliber != lc->name) w.caliberId.clear();
+        SaveCollection(app);
+    }
+    ImGui::PopID();
+}
+
 static bool DbRowMatches(const Watch& w, const std::string& q) {
     if (q.empty()) return true;
     char priceBuf[32] = {};
@@ -2313,7 +3577,7 @@ static void DrawWatchDatabaseWindow(AppState& app) {
                 ImGui::TableNextColumn();
                 DbMovementCell(app, w);
                 ImGui::TableNextColumn();
-                DbTextCell(app, "caliber", w.caliber);
+                DbCaliberCell(app, w);
                 ImGui::TableNextColumn();
                 DbTextCell(app, "battery", w.battery);
                 ImGui::TableNextColumn();
@@ -2640,6 +3904,7 @@ static void CmdJumpCollection(AppState& app) { app.showCollection = true; Reques
 static void CmdJumpAddWatch(AppState& app) { if (app.showAddWatch) RequestFocus(app, "AddWatch"); else { OpenAddWatch(app); } }
 static void CmdJumpJournal(AppState& app) { if (app.showJournal) RequestFocus(app, "Journal"); else CmdShowJournal(app); }
 static void CmdJumpWatchDatabase(AppState& app) { app.showWatchDatabase = true; RequestFocus(app, "Watch Database"); }
+static void CmdJumpCalibreDatabase(AppState& app) { app.showCalibreDatabase = true; RequestFocus(app, "Calibre Database"); }
 static void CmdJumpCollectionTrends(AppState& app) { app.showCollectionTrends = true; RequestFocus(app, "Collection Trends"); }
 static void CmdJumpCollectionValue(AppState& app) { app.showCollectionValue = true; RequestFocus(app, "Watch Collection Value"); }
 static void CmdJumpMarketTrends(AppState& app) { EnsureMarketWatch(app); app.showMarketTrends = true; RequestFocus(app, "Market Trends"); }
@@ -2654,6 +3919,8 @@ static bool CommandVisibleForFocus(const AppState& app, const CommandItem& c) {
     if (c.scope == CommandScope::AddWatch) return f == "AddWatch";
     if (c.scope == CommandScope::Journal) return f == "Journal";
     if (c.scope == CommandScope::WatchDatabase) return f == "WatchDatabase";
+    if (c.scope == CommandScope::CalibreDatabase) return f == "CalibreDatabase";
+    if (c.scope == CommandScope::CalibreForm) return f == "CalibreForm";
     if (c.scope == CommandScope::CollectionTrends) return f == "CollectionTrends";
     if (c.scope == CommandScope::CollectionValue) return f == "CollectionValue";
     if (c.scope == CommandScope::MarketTrends) return f == "MarketTrends" || f == "MarketPriceForm";
@@ -2665,7 +3932,10 @@ static bool CommandVisibleForFocus(const AppState& app, const CommandItem& c) {
 }
 
 static void DrawCommandPalette(AppState& app, bool& requestQuit) {
-    if (!app.showCommandPalette) return;
+    if (!app.showCommandPalette) {
+        ClosePopupByNameIfOpen("Command Palette");
+        return;
+    }
 
     ImGui::OpenPopup("Command Palette");
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
@@ -2675,6 +3945,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
     if (ImGui::BeginPopupModal("Command Palette", &app.showCommandPalette, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showCommandPalette = false;
+            ImGui::CloseCurrentPopup();
         }
         bool submitted = ImGui::InputText("##cmd", app.commandQuery, sizeof(app.commandQuery),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
@@ -2686,6 +3957,7 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
         if (app.showAddWatch)        commands.push_back({ "Jump to Add/Edit Watch", "Focus the watch form", CmdJumpAddWatch, CommandScope::Global });
         if (app.showJournal)         commands.push_back({ "Jump to Journal", "Focus the Journal window", CmdJumpJournal, CommandScope::Global });
         if (app.showWatchDatabase)   commands.push_back({ "Jump to Watch Database", "Focus the Watch Database", CmdJumpWatchDatabase, CommandScope::Global });
+        if (app.showCalibreDatabase) commands.push_back({ "Jump to Calibre Database", "Focus the Calibre Database", CmdJumpCalibreDatabase, CommandScope::Global });
         if (app.showCollectionTrends)commands.push_back({ "Jump to Collection Trends", "Focus Collection Trends", CmdJumpCollectionTrends, CommandScope::Global });
         if (app.showCollectionValue) commands.push_back({ "Jump to Collection Value", "Focus Watch Collection Value", CmdJumpCollectionValue, CommandScope::Global });
         if (app.showMarketTrends)    commands.push_back({ "Jump to Market Trends", "Focus Market Trends", CmdJumpMarketTrends, CommandScope::Global });
@@ -2706,6 +3978,13 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
             if (!IsMovementHealthWatch(w)) continue;
             commands.push_back({ "Movement Health: View " + label, "Show readings and graph for " + label, CmdMovementHealthViewWatch, CommandScope::Global, w.id });
             commands.push_back({ "Movement Health: Log for " + label, "Add a reading for " + label, CmdMovementHealthLogForWatch, CommandScope::Global, w.id });
+        }
+
+        // Per-calibre actions (jump to calibre details, or create a linked watch)
+        for (const auto& c : app.calibres) {
+            std::string label = CalibreListLabel(c);
+            commands.push_back({ "Calibre: View " + label, "Show this calibre in the Calibre Database", CmdViewCalibrePayload, CommandScope::Global, c.id });
+            commands.push_back({ "Calibre: New Watch with " + label, "Add a watch linked to this calibre", CmdNewWatchWithCalibrePayload, CommandScope::Global, c.id });
         }
 
         std::vector<int> matches;
@@ -2828,8 +4107,33 @@ static void DrawKeybindingsWindow(AppState& app) {
         ImGui::Separator();
         ImGui::BulletText("Tab           : Next field");
         ImGui::BulletText("Ctrl+B        : Browse for image");
+        ImGui::BulletText("Ctrl+K        : Pick caliber from Calibre Database (or click From DB...)");
+        ImGui::BulletText("              : Typing manually uses ad-hoc caliber text");
         ImGui::BulletText("Ctrl+Enter    : Save watch");
         ImGui::BulletText("Esc           : Cancel");
+        ImGui::Spacing();
+
+        ImGui::TextUnformatted("Calibre Database");
+        ImGui::Separator();
+        ImGui::BulletText("Ctrl+/  : Open via 'Show Calibre Database' or 'Add Calibre'");
+        ImGui::BulletText("j/k, Up/Down : Select previous / next calibre");
+        ImGui::BulletText("g / G        : Jump to first / last calibre");
+        ImGui::BulletText("/            : Focus the filter box");
+        ImGui::BulletText("n            : Add a new calibre");
+        ImGui::BulletText("e / Enter    : Edit selected calibre");
+        ImGui::BulletText("x / Del      : Delete selected calibre (confirm)");
+        ImGui::BulletText("Esc          : Close window");
+        ImGui::BulletText("Ctrl+K (in picker/form contexts): Calibre picker in watch form");
+        ImGui::BulletText("Ctrl+Enter   : Save calibre form");
+        ImGui::BulletText("Ctrl+B       : Browse image in calibre form");
+        ImGui::Spacing();
+
+        ImGui::TextUnformatted("Calibre Picker (watch form)");
+        ImGui::Separator();
+        ImGui::BulletText("Type            : Filter calibres");
+        ImGui::BulletText("Up/Down, Ctrl+P/N: Navigate matches");
+        ImGui::BulletText("Enter / double-click : Select calibre and link it to the watch");
+        ImGui::BulletText("Esc             : Close picker");
         ImGui::Spacing();
 
         ImGui::TextUnformatted("Journal");
@@ -2840,6 +4144,7 @@ static void DrawKeybindingsWindow(AppState& app) {
         ImGui::BulletText("[ / ]        : Previous / next month");
         ImGui::BulletText("t            : Jump to today");
         ImGui::BulletText("Enter        : Focus worn watches list");
+        ImGui::BulletText("/            : Filter worn watches (Up/Down select, Enter list)");
         ImGui::BulletText("j/k, Space   : Navigate / toggle worn watch");
         ImGui::BulletText("n            : Focus notes");
         ImGui::Spacing();
@@ -2929,7 +4234,7 @@ static void ToggleJournalWatch(AppState& app, JournalEntry& entry, const std::st
 static void DrawJournalWindow(AppState& app) {
     if (!app.showJournal) return;
     EnsureJournalDate(app);
-    ImGui::SetNextWindowSize(ImVec2(980, 640), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(820, 640), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Journal");
     if (ImGui::Begin("Journal", &app.showJournal)) {
         SetFocusedPanel(app, "Journal");
@@ -2942,8 +4247,9 @@ static void DrawJournalWindow(AppState& app) {
             if (ImGui::IsKeyPressed(ImGuiKey_RightBracket) || (ctrl && ImGui::IsKeyPressed(ImGuiKey_RightArrow))) ShiftJournalMonth(app, 1);
             if (ImGui::IsKeyPressed(ImGuiKey_T)) GoJournalToday(app);
             if (ImGui::IsKeyPressed(ImGuiKey_N)) app.journalFocusNotes = true;
+            if (ImGui::IsKeyPressed(ImGuiKey_Slash)) app.journalFocusWornFilter = true;
             if (ImGui::IsKeyPressed(ImGuiKey_Enter)) app.journalFocusWorn = true;
-            bool calFocused = !app.journalFocusWorn && !app.journalFocusNotes;
+            bool calFocused = !app.journalFocusWorn && !app.journalFocusNotes && !app.journalFocusWornFilter;
             if (calFocused) {
                 if (ImGui::IsKeyPressed(ImGuiKey_H) || ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) ShiftJournalDay(app, -1);
                 if (ImGui::IsKeyPressed(ImGuiKey_L) || ImGui::IsKeyPressed(ImGuiKey_RightArrow)) ShiftJournalDay(app, 1);
@@ -2956,6 +4262,13 @@ static void DrawJournalWindow(AppState& app) {
             }
         }
 
+        // Layout: calendar left (resizable), day details right
+        const float minCalW = 250.0f;
+        const float maxCalW = std::max(minCalW, ImGui::GetContentRegionAvail().x - 300.0f);
+        float calW = std::clamp(app.journalCalWidth, minCalW, maxCalW);
+        float panelH = ImGui::GetContentRegionAvail().y;
+
+        ImGui::BeginChild("##calpane", ImVec2(calW, panelH), true);
         // Month navigation
         if (ImGui::Button("<##prevMonth")) ShiftJournalMonth(app, -1);
         ImGui::SameLine();
@@ -2967,19 +4280,18 @@ static void DrawJournalWindow(AppState& app) {
 
         ImGui::Separator();
 
-        // Layout: calendar left, day details right
-        ImGui::BeginChild("##calpane", ImVec2(560, 0), true);
         static const char* dow[] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
-        if (ImGui::BeginTable("##calendar", 7, ImGuiTableFlags_BordersInner)) {
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(2.0f, 2.0f));
+        if (ImGui::BeginTable("##calendar", 7, ImGuiTableFlags_BordersInner | ImGuiTableFlags_SizingStretchSame)) {
             for (int i = 0; i < 7; ++i)
-                ImGui::TableSetupColumn(dow[i]);
+                ImGui::TableSetupColumn(dow[i], ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableHeadersRow();
             int firstDow = DayOfWeek(app.journalYear, app.journalMonth, 1); // 0=Sun
             int dim = DaysInMonth(app.journalYear, app.journalMonth);
             int cell = 0;
             for (int i = 0; i < firstDow; ++i) {
                 ImGui::TableNextColumn();
-                ImGui::Dummy(ImVec2(0, 52));
+                ImGui::Dummy(ImVec2(0, 48));
                 cell++;
             }
             for (int day = 1; day <= dim; ++day) {
@@ -2998,20 +4310,25 @@ static void DrawJournalWindow(AppState& app) {
                 ImGui::PopStyleColor();
 
                 if (je && !je->watchIds.empty()) {
-                    float thumb = 18.0f;
+                    float cellW = std::max(12.0f, ImGui::GetContentRegionAvail().x);
+                    float thumb = std::clamp((cellW - 2.0f) * 0.5f, 10.0f, 18.0f);
                     int shown = 0;
                     for (auto& wid : je->watchIds) {
                         if (shown >= 2) break;
                         Watch* w = FindWatch(app, wid);
                         if (w && w->texture) {
+                            if (shown > 0) ImGui::SameLine(0.0f, 2.0f);
                             ImGui::Image((ImTextureID)(intptr_t)w->texture, ImVec2(thumb, thumb));
-                            ImGui::SameLine();
                             shown++;
                         }
                     }
                     if (shown == 0) ImGui::TextDisabled("%zu worn", je->watchIds.size());
-                    else if ((int)je->watchIds.size() > shown) ImGui::TextDisabled("+%zu", je->watchIds.size() - shown);
-                    else ImGui::NewLine();
+                    else if ((int)je->watchIds.size() > shown) {
+                        if (shown == 1) ImGui::SameLine(0.0f, 4.0f);
+                        ImGui::TextDisabled("+%zu", je->watchIds.size() - shown);
+                    } else {
+                        ImGui::Dummy(ImVec2(1, thumb));
+                    }
                 } else {
                     ImGui::Dummy(ImVec2(1, 18));
                 }
@@ -3020,9 +4337,33 @@ static void DrawJournalWindow(AppState& app) {
             }
             ImGui::EndTable();
         }
+        ImGui::PopStyleVar();
         ImGui::EndChild();
 
-        ImGui::SameLine();
+        // Draggable splitter to resize calendar width (double-click resets)
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::InvisibleButton("##calresize", ImVec2(6.0f, panelH));
+        bool splitHovered = ImGui::IsItemHovered();
+        bool splitActive = ImGui::IsItemActive();
+        bool splitDeactivated = ImGui::IsItemDeactivated();
+        bool splitDoubleClick = splitHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+        if (splitHovered || splitActive) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        if (splitActive) {
+            app.journalCalWidth = std::clamp(calW + ImGui::GetIO().MouseDelta.x, minCalW, maxCalW);
+        }
+        if (splitDoubleClick) {
+            app.journalCalWidth = std::clamp(330.0f, minCalW, maxCalW);
+        }
+        if (splitDeactivated || splitDoubleClick) SaveCollection(app);
+
+        ImVec2 gripMin = ImGui::GetItemRectMin();
+        ImVec2 gripMax = ImGui::GetItemRectMax();
+        ImU32 gripCol = ImGui::GetColorU32(splitActive ? ImGuiCol_SeparatorActive : (splitHovered ? ImGuiCol_SeparatorHovered : ImGuiCol_Separator));
+        float midX = (gripMin.x + gripMax.x) * 0.5f;
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(midX - 1.0f, gripMin.y), ImVec2(midX + 1.0f, gripMax.y), gripCol);
+        if (splitHovered && !splitActive) ImGui::SetTooltip("Drag to resize calendar (double-click to reset)");
+
+        ImGui::SameLine(0.0f, 0.0f);
 
         // Day detail
         ImGui::BeginChild("##daydetail", ImVec2(0, 0), true);
@@ -3031,35 +4372,88 @@ static void DrawJournalWindow(AppState& app) {
         ImGui::Separator();
 
         JournalEntry& entry = GetOrCreateJournalEntry(app, selectedDate);
-        ImGui::Text("Worn watches:");
         if (app.watches.empty()) {
+            ImGui::Text("Worn watches:");
             ImGui::TextDisabled("No watches in collection.");
         } else {
+            std::string filter = Trim(app.journalWornFilter);
+            std::vector<int> filtered;
+            filtered.reserve(app.watches.size());
+            for (int i = 0; i < (int)app.watches.size(); ++i) {
+                if (filter.empty() || DbRowMatches(app.watches[i], filter)) filtered.push_back(i);
+            }
+
+            ImGui::Text("Worn watches:");
+            if (!filter.empty()) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(%zu of %zu match)", filtered.size(), app.watches.size());
+            }
+
+            float clearBtnW = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+            ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x - clearBtnW - ImGui::GetStyle().ItemSpacing.x));
+            if (app.journalFocusWornFilter) { ImGui::SetKeyboardFocusHere(); app.journalFocusWornFilter = false; }
+            bool filterChanged = ImGui::InputTextWithHint("##jwornfilter", "Filter watches... (/ to focus)", app.journalWornFilter, sizeof(app.journalWornFilter));
+            bool filterActive = ImGui::IsItemActive();
+            bool filterEnter = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Enter, false);
+            bool filterDown = filterActive && ImGui::IsKeyPressed(ImGuiKey_DownArrow);
+            bool filterUp = filterActive && ImGui::IsKeyPressed(ImGuiKey_UpArrow);
+            ImGui::SameLine();
+            if (ImGui::Button("Clear##jwornfilter")) {
+                app.journalWornFilter[0] = '\0';
+                filterChanged = true;
+            }
+
+            if (filterChanged) app.journalWornSelection = 0;
+            int maxSel = std::max(0, (int)filtered.size() - 1);
+            app.journalWornSelection = std::clamp(app.journalWornSelection, 0, maxSel);
+
+            if (filterActive && !filtered.empty()) {
+                if (filterDown) app.journalWornSelection = std::min(app.journalWornSelection + 1, (int)filtered.size() - 1);
+                if (filterUp) app.journalWornSelection = std::max(app.journalWornSelection - 1, 0);
+            }
+            if (filterEnter) app.journalFocusWorn = true;
+
             if (app.journalFocusWorn) { ImGui::SetNextWindowFocus(); app.journalFocusWorn = false; }
             ImGui::BeginChild("##wornlist", ImVec2(0, 180), true);
             bool wornFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput;
-            if (wornFocused) {
-                if (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_DownArrow))
-                    app.journalWornSelection = std::min(app.journalWornSelection + 1, (int)app.watches.size() - 1);
-                if (ImGui::IsKeyPressed(ImGuiKey_K) || ImGui::IsKeyPressed(ImGuiKey_UpArrow))
+            bool wornNav = false;
+            if (wornFocused && !filtered.empty()) {
+                if (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+                    app.journalWornSelection = std::min(app.journalWornSelection + 1, (int)filtered.size() - 1);
+                    wornNav = true;
+                }
+                if (ImGui::IsKeyPressed(ImGuiKey_K) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
                     app.journalWornSelection = std::max(app.journalWornSelection - 1, 0);
+                    wornNav = true;
+                }
                 if (ImGui::IsKeyPressed(ImGuiKey_Space) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
-                    if (app.journalWornSelection >= 0 && app.journalWornSelection < (int)app.watches.size())
-                        ToggleJournalWatch(app, entry, app.watches[app.journalWornSelection].id);
+                    if (app.journalWornSelection >= 0 && app.journalWornSelection < (int)filtered.size())
+                        ToggleJournalWatch(app, entry, app.watches[filtered[app.journalWornSelection]].id);
                 }
             }
-            for (int i = 0; i < (int)app.watches.size(); ++i) {
-                auto& w = app.watches[i];
+            if (filtered.empty()) {
+                ImGui::TextDisabled("No watches match filter.");
+            }
+            for (int row = 0; row < (int)filtered.size(); ++row) {
+                int wi = filtered[row];
+                auto& w = app.watches[wi];
                 bool worn = std::find(entry.watchIds.begin(), entry.watchIds.end(), w.id) != entry.watchIds.end();
-                std::string label = w.brand;
-                if (!w.model.empty()) { if (!label.empty()) label += " "; label += w.model; }
-                if (label.empty()) label = "(untitled)";
-                label += "##jw" + w.id;
+                std::string label = WatchLabel(w) + "##jw" + w.id;
+
+                if (wornFocused && app.journalWornSelection == row) {
+                    ImVec2 rowPos = ImGui::GetCursorScreenPos();
+                    float rowW = ImGui::GetContentRegionAvail().x;
+                    float rowH = ImGui::GetFrameHeight();
+                    ImGui::GetWindowDrawList()->AddRectFilled(rowPos, ImVec2(rowPos.x + rowW, rowPos.y + rowH),
+                                                             ImGui::GetColorU32(ImGuiCol_Header));
+                }
+
                 if (ImGui::Checkbox(label.c_str(), &worn)) {
-                    app.journalWornSelection = i;
+                    app.journalWornSelection = row;
                     ToggleJournalWatch(app, entry, w.id);
                 }
-                if (wornFocused && app.journalWornSelection == i) ImGui::SetScrollHereY(0.5f);
+                if (app.journalWornSelection == row && (wornNav || !ImGui::IsItemVisible()))
+                    ImGui::SetScrollHereY(0.5f);
                 // show small thumbnail inline
                 if (w.texture) {
                     ImGui::SameLine();
@@ -4061,12 +5455,16 @@ int main() {
 
         DrawCollectionWindow(app);
         DrawAddWatchWindow(app);
+        DrawCalibreDatabaseWindow(app);
+        DrawCalibreFormWindow(app);
         DrawJournalWindow(app);
         DrawWatchDatabaseWindow(app);
         DrawCollectionTrendsWindow(app);
         DrawCollectionValueWindow(app);
         DrawMarketTrendsWindow(app);
         DrawMovementHealthWindow(app);
+        DrawCalibrePickerWindow(app);
+        DrawFileDialog(app);
         DrawCommandPalette(app, requestQuit);
         DrawKeybindingsWindow(app);
         DrawThemesWindow(app);
@@ -4098,6 +5496,7 @@ int main() {
     SaveCollection(app);
     ImGui::SaveIniSettingsToDisk(io.IniFilename);
     for (auto& w : app.watches) FreeTexture(w);
+    for (auto& c : app.calibres) FreeTexture(c);
 
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
