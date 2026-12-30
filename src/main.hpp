@@ -107,6 +107,7 @@ struct AppState {
     fs::path dataDir;
     fs::path imagesDir;
     fs::path dbPath;
+    fs::path themesPath;
     fs::path iniPath;
     std::string iniPathStr;
 

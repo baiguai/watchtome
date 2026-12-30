@@ -33,7 +33,7 @@ static bool ContainsCI(const std::string& hay, const std::string& needle) {
 }
 
 struct ThemeDef {
-    const char* name;
+    std::string name;
     bool light;
     ImVec4 bg;
     ImVec4 child;
@@ -44,7 +44,7 @@ struct ThemeDef {
     float rounding;
 };
 
-static const ThemeDef kThemes[] = {
+static std::vector<ThemeDef> kThemes = {
     { "Charcoal",       false, ImVec4(0.08f,0.08f,0.08f,1), ImVec4(0.10f,0.10f,0.10f,1), ImVec4(0.16f,0.16f,0.16f,1), ImVec4(0.55f,0.55f,0.55f,1), ImVec4(0.95f,0.95f,0.95f,1), ImVec4(0.35f,0.35f,0.35f,1), 4.0f },
     { "Terminal",       false, ImVec4(0.00f,0.00f,0.00f,1), ImVec4(0.03f,0.03f,0.03f,1), ImVec4(0.08f,0.08f,0.08f,1), ImVec4(0.50f,0.50f,0.50f,1), ImVec4(1.00f,1.00f,1.00f,1), ImVec4(0.45f,0.45f,0.45f,1), 0.0f },
     { "Midnight Blue",  false, ImVec4(0.05f,0.07f,0.12f,1), ImVec4(0.07f,0.09f,0.15f,1), ImVec4(0.12f,0.15f,0.22f,1), ImVec4(0.30f,0.55f,0.90f,1), ImVec4(0.92f,0.95f,1.00f,1), ImVec4(0.24f,0.34f,0.50f,1), 4.0f },
@@ -59,7 +59,8 @@ static const ThemeDef kThemes[] = {
     { "Porcelain",      true,  ImVec4(0.94f,0.95f,0.97f,1), ImVec4(0.98f,0.98f,0.99f,1), ImVec4(0.86f,0.89f,0.93f,1), ImVec4(0.22f,0.42f,0.76f,1), ImVec4(0.10f,0.13f,0.18f,1), ImVec4(0.58f,0.63f,0.70f,1), 3.0f },
     { "Ivory Sage",     true,  ImVec4(0.93f,0.96f,0.92f,1), ImVec4(0.97f,0.98f,0.96f,1), ImVec4(0.85f,0.90f,0.84f,1), ImVec4(0.26f,0.50f,0.34f,1), ImVec4(0.12f,0.17f,0.13f,1), ImVec4(0.55f,0.63f,0.56f,1), 4.0f },
 };
-static const int kThemeCount = (int)(sizeof(kThemes) / sizeof(kThemes[0]));
+
+static int ThemeCount() { return (int)kThemes.size(); }
 
 static const char* kMovementTypes[] = { "Quartz", "Mechanical", "Automatic", "Solar", "Other - Battery" };
 static const int kMovementTypeCount = (int)(sizeof(kMovementTypes) / sizeof(kMovementTypes[0]));
@@ -241,6 +242,93 @@ static std::string UnescapeField(const std::string& s) {
         out += s[i];
     }
     return out;
+}
+
+static void SetStatus(AppState& app, const std::string& msg);
+
+static std::string ThemeColorString(const ImVec4& c) {
+    char buf[96];
+    snprintf(buf, sizeof(buf), "%.6f,%.6f,%.6f,%.6f", c.x, c.y, c.z, c.w);
+    return buf;
+}
+
+static bool ParseThemeColor(const std::string& value, ImVec4& color) {
+    float r, g, b, a;
+    if (std::sscanf(value.c_str(), "%f,%f,%f,%f", &r, &g, &b, &a) != 4 ||
+        !std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b) || !std::isfinite(a)) return false;
+    color = ImVec4(std::clamp(r, 0.0f, 1.0f), std::clamp(g, 0.0f, 1.0f),
+        std::clamp(b, 0.0f, 1.0f), std::clamp(a, 0.0f, 1.0f));
+    return true;
+}
+
+static bool SaveThemes(AppState& app) {
+    std::error_code ec;
+    fs::create_directories(app.dataDir, ec);
+    std::ofstream f(app.themesPath, std::ios::binary);
+    if (!f) { SetStatus(app, "Failed to save themes configuration."); return false; }
+    for (const ThemeDef& t : kThemes) {
+        f << "THEME\n";
+        f << "name=" << EscapeField(t.name) << "\n";
+        f << "light=" << (t.light ? 1 : 0) << "\n";
+        f << "bg=" << ThemeColorString(t.bg) << "\n";
+        f << "child=" << ThemeColorString(t.child) << "\n";
+        f << "frame=" << ThemeColorString(t.frame) << "\n";
+        f << "accent=" << ThemeColorString(t.accent) << "\n";
+        f << "text=" << ThemeColorString(t.text) << "\n";
+        f << "border=" << ThemeColorString(t.border) << "\n";
+        f << "rounding=" << t.rounding << "\n";
+        f << "ENDTHEME\n";
+    }
+    return (bool)f;
+}
+
+static void LoadThemes(AppState& app) {
+    std::ifstream f(app.themesPath, std::ios::binary);
+    if (!f) { SaveThemes(app); return; }
+
+    std::vector<ThemeDef> loaded;
+    ThemeDef theme{};
+    bool inTheme = false;
+    bool gotName = false, gotLight = false, gotBg = false, gotChild = false, gotFrame = false;
+    bool gotAccent = false, gotText = false, gotBorder = false, gotRounding = false;
+    auto resetTheme = [&]() {
+        theme = ThemeDef{};
+        gotName = gotLight = gotBg = gotChild = gotFrame = false;
+        gotAccent = gotText = gotBorder = gotRounding = false;
+    };
+    std::string line;
+    while (std::getline(f, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line == "THEME") { resetTheme(); inTheme = true; continue; }
+        if (line == "ENDTHEME") {
+            if (inTheme && gotName && gotLight && gotBg && gotChild && gotFrame && gotAccent && gotText && gotBorder && gotRounding &&
+                !Trim(theme.name).empty() && loaded.size() < 256) loaded.push_back(theme);
+            inTheme = false;
+            continue;
+        }
+        if (!inTheme) continue;
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+        if (key == "name") { theme.name = UnescapeField(value); gotName = true; }
+        else if (key == "light") { theme.light = value == "1"; gotLight = true; }
+        else if (key == "bg") gotBg = ParseThemeColor(value, theme.bg);
+        else if (key == "child") gotChild = ParseThemeColor(value, theme.child);
+        else if (key == "frame") gotFrame = ParseThemeColor(value, theme.frame);
+        else if (key == "accent") gotAccent = ParseThemeColor(value, theme.accent);
+        else if (key == "text") gotText = ParseThemeColor(value, theme.text);
+        else if (key == "border") gotBorder = ParseThemeColor(value, theme.border);
+        else if (key == "rounding") {
+            char* end = nullptr;
+            float v = std::strtof(value.c_str(), &end);
+            if (end != value.c_str() && *end == '\0' && std::isfinite(v)) {
+                theme.rounding = std::clamp(v, 0.0f, 12.0f);
+                gotRounding = true;
+            }
+        }
+    }
+    if (!loaded.empty()) kThemes = std::move(loaded);
+    else SaveThemes(app);
 }
 
 static void SetStatus(AppState& app, const std::string& msg) {
@@ -570,7 +658,7 @@ static void LoadCollection(AppState& app) {
             }
             else if (key == "theme") {
                 int v = std::atoi(val.c_str());
-                if (v >= 0 && v < kThemeCount) app.activeTheme = v;
+                if (v >= 0 && v < ThemeCount()) app.activeTheme = v;
             }
         }
     }
@@ -3677,23 +3765,27 @@ static void DrawWatchDatabaseWindow(AppState& app) {
 
 static void DrawThemesWindow(AppState& app) {
     if (!app.showThemes) return;
-    ImGui::SetNextWindowSize(ImVec2(460, 520), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(680, 720), ImGuiCond_FirstUseEver);
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ApplyPendingFocus(app, "Themes");
-    if (ImGui::Begin("Themes###themedialog", &app.showThemes)) {
+    if (ImGui::Begin("Themes###themedialog_v2", &app.showThemes)) {
         SetFocusedPanel(app, "Themes");
+        int themeCount = ThemeCount();
+        app.themeSelection = std::clamp(app.themeSelection, 0, themeCount - 1);
+        app.activeTheme = std::clamp(app.activeTheme, 0, themeCount - 1);
+
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput) {
             if (ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
-                app.themeSelection = (app.themeSelection + 1) % kThemeCount;
+                app.themeSelection = (app.themeSelection + 1) % themeCount;
                 ApplyTheme(kThemes[app.themeSelection]);
             }
             if (ImGui::IsKeyPressed(ImGuiKey_K) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
-                app.themeSelection = (app.themeSelection - 1 + kThemeCount) % kThemeCount;
+                app.themeSelection = (app.themeSelection - 1 + themeCount) % themeCount;
                 ApplyTheme(kThemes[app.themeSelection]);
             }
             if (ImGui::IsKeyPressed(ImGuiKey_G)) {
-                app.themeSelection = ImGui::GetIO().KeyShift ? kThemeCount - 1 : 0;
+                app.themeSelection = ImGui::GetIO().KeyShift ? themeCount - 1 : 0;
                 ApplyTheme(kThemes[app.themeSelection]);
             }
         }
@@ -3705,17 +3797,19 @@ static void DrawThemesWindow(AppState& app) {
             if (!ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) cancel = true;
         }
 
-        ImGui::Text("Choose a theme (live preview)");
+        ImGui::Text("Themes (live preview)");
         ImGui::SameLine();
-        ImGui::TextDisabled("(%d themes)", kThemeCount);
+        ImGui::TextDisabled("(%d themes)", themeCount);
+        ImGui::TextDisabled("Swatches: Background, Frame, Accent, Text");
         ImGui::Separator();
-        ImGui::BeginChild("##themelist", ImVec2(0, -60), true);
+
+        ImGui::BeginChild("##themelist", ImVec2(0, 185), true);
         bool navPressed = ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_K)
             || ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)
             || ImGui::IsKeyPressed(ImGuiKey_G);
-        for (int i = 0; i < kThemeCount; ++i) {
+        for (int i = 0; i < themeCount; ++i) {
             const ThemeDef& t = kThemes[i];
-            std::string label = std::string(t.name) + (t.light ? "  [light]" : "  [dark]");
+            std::string label = t.name + (t.light ? "  [light]" : "  [dark]");
             if (i == app.activeTheme) label += "  (active)";
             label += "##theme" + std::to_string(i);
             if (ImGui::Selectable(label.c_str(), i == app.themeSelection)) {
@@ -3738,6 +3832,71 @@ static void DrawThemesWindow(AppState& app) {
             }
         }
         ImGui::EndChild();
+
+        ThemeDef& selectedTheme = kThemes[app.themeSelection];
+        bool themeChanged = ImGui::InputText("Name", &selectedTheme.name);
+        if (ImGui::IsItemDeactivatedAfterEdit() && Trim(selectedTheme.name).empty()) {
+            selectedTheme.name = "Untitled Theme";
+            themeChanged = true;
+        }
+        themeChanged |= ImGui::Checkbox("Light palette", &selectedTheme.light);
+        themeChanged |= ImGui::ColorEdit4("Background", &selectedTheme.bg.x);
+        themeChanged |= ImGui::ColorEdit4("Child panels", &selectedTheme.child.x);
+        themeChanged |= ImGui::ColorEdit4("Input frames", &selectedTheme.frame.x);
+        themeChanged |= ImGui::ColorEdit4("Accent", &selectedTheme.accent.x);
+        themeChanged |= ImGui::ColorEdit4("Text", &selectedTheme.text.x);
+        themeChanged |= ImGui::ColorEdit4("Borders", &selectedTheme.border.x);
+        themeChanged |= ImGui::SliderFloat("Rounding", &selectedTheme.rounding, 0.0f, 12.0f, "%.1f px");
+        if (themeChanged && !Trim(selectedTheme.name).empty()) {
+            ApplyTheme(selectedTheme);
+            SaveThemes(app);
+        }
+
+        ImGui::BeginDisabled(themeCount >= 256);
+        if (ImGui::Button("Add Theme")) {
+            ThemeDef added = selectedTheme;
+            std::string baseName = "Custom Theme";
+            added.name = baseName;
+            int suffix = 2;
+            auto nameExists = [&](const std::string& name) {
+                for (const ThemeDef& existing : kThemes)
+                    if (ToLower(existing.name) == ToLower(name)) return true;
+                return false;
+            };
+            while (nameExists(added.name)) added.name = baseName + " " + std::to_string(suffix++);
+            kThemes.push_back(added);
+            app.themeSelection = ThemeCount() - 1;
+            app.themesIgnoreEnterFrames = 1;
+            ApplyTheme(kThemes[app.themeSelection]);
+            SaveThemes(app);
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(themeCount <= 1);
+        if (ImGui::Button("Remove Theme")) ImGui::OpenPopup("Confirm Remove Theme");
+        ImGui::EndDisabled();
+        if (ImGui::BeginPopupModal("Confirm Remove Theme", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::Text("Remove theme \"%s\"?", kThemes[app.themeSelection].name.c_str());
+            ImGui::Separator();
+            if (ImGui::Button("Remove", ImVec2(120, 0))) {
+                int removed = app.themeSelection;
+                kThemes.erase(kThemes.begin() + removed);
+                if (app.activeTheme > removed) --app.activeTheme;
+                else if (app.activeTheme == removed) app.activeTheme = std::min(removed, ThemeCount() - 1);
+                if (app.themeBeforeDialog > removed) --app.themeBeforeDialog;
+                else if (app.themeBeforeDialog == removed) app.themeBeforeDialog = app.activeTheme;
+                app.themeSelection = std::min(removed, ThemeCount() - 1);
+                ApplyTheme(kThemes[app.themeSelection]);
+                SaveThemes(app);
+                SaveCollection(app);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Keep Theme", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+
+        ImGui::Separator();
         if (ImGui::Button("Apply")) confirm = true;
         ImGui::SameLine();
         if (ImGui::Button("Cancel##themes")) cancel = true;
@@ -3747,9 +3906,10 @@ static void DrawThemesWindow(AppState& app) {
         if (confirm) {
             app.activeTheme = app.themeSelection;
             SaveCollection(app);
-            SetStatus(app, std::string("Theme: ") + kThemes[app.activeTheme].name);
+            SetStatus(app, "Theme: " + kThemes[app.activeTheme].name);
             app.showThemes = false;
         } else if (cancel) {
+            app.themeBeforeDialog = std::clamp(app.themeBeforeDialog, 0, ThemeCount() - 1);
             ApplyTheme(kThemes[app.themeBeforeDialog]);
             app.showThemes = false;
         }
@@ -5464,12 +5624,14 @@ int main() {
     app.dataDir = app.exeDir / "data";
     app.imagesDir = app.dataDir / "images";
     app.dbPath = app.dataDir / "collection.db";
+    app.themesPath = app.dataDir / "themes.cfg";
     app.iniPath = app.dataDir / "layout.ini";
     app.iniPathStr = app.iniPath.string();
     {
         std::error_code ec;
         fs::create_directories(app.imagesDir, ec);
     }
+    LoadThemes(app);
     LoadCollection(app);
 
     IMGUI_CHECKVERSION();
