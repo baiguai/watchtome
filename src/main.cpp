@@ -531,6 +531,7 @@ static void SaveCollection(AppState& app) {
         f << "model=" << EscapeField(w.model) << "\n";
         f << "reference=" << EscapeField(w.reference) << "\n";
         f << "paidPrice=" << w.paidPrice << "\n";
+        f << "purchaseDate=" << EscapeField(w.purchaseDate) << "\n";
         f << "resalePrice=" << w.resalePrice << "\n";
         f << "style=" << EscapeField(w.style) << "\n";
         f << "movement=" << EscapeField(w.movement) << "\n";
@@ -746,6 +747,7 @@ static void LoadCollection(AppState& app) {
                 double v = std::strtod(val.c_str(), nullptr);
                 if (std::isfinite(v) && v >= 0.0) cur.resalePrice = v;
             }
+            else if (key == "purchaseDate") cur.purchaseDate = val;
             else if (key == "style") cur.style = val;
             else if (key == "movement") {
                 cur.movement = NormalizeMovementType(val);
@@ -978,6 +980,7 @@ static void ClearForm(AppState& app) {
     memset(app.fModel, 0, sizeof(app.fModel));
     memset(app.fReference, 0, sizeof(app.fReference));
     memset(app.fPaidPrice, 0, sizeof(app.fPaidPrice));
+    memset(app.fPurchaseDate, 0, sizeof(app.fPurchaseDate));
     memset(app.fResalePrice, 0, sizeof(app.fResalePrice));
     memset(app.fStyle, 0, sizeof(app.fStyle));
     memset(app.fMovementType, 0, sizeof(app.fMovementType));
@@ -1046,6 +1049,7 @@ static void OpenEditWatch(AppState& app, int idx) {
     snprintf(app.fModel, sizeof(app.fModel), "%s", w.model.c_str());
     snprintf(app.fReference, sizeof(app.fReference), "%s", w.reference.c_str());
     if (w.paidPrice > 0.0) snprintf(app.fPaidPrice, sizeof(app.fPaidPrice), "%.2f", w.paidPrice);
+    snprintf(app.fPurchaseDate, sizeof(app.fPurchaseDate), "%s", w.purchaseDate.c_str());
     if (w.resalePrice > 0.0) snprintf(app.fResalePrice, sizeof(app.fResalePrice), "%.2f", w.resalePrice);
     snprintf(app.fStyle, sizeof(app.fStyle), "%s", w.style.c_str());
     if (IsValidMovementType(w.movement))
@@ -1384,6 +1388,7 @@ static void SaveWatchForm(AppState& app) {
     w.brand = brand;
     w.model = model;
     w.reference = Trim(app.fReference);
+    w.purchaseDate = Trim(app.fPurchaseDate);
     std::string paidPriceText = Trim(app.fPaidPrice);
     if (!paidPriceText.empty()) {
         if (!ParseDouble(paidPriceText.c_str(), w.paidPrice) || w.paidPrice < 0.0) {
@@ -3130,6 +3135,9 @@ static void DrawAddWatchWindow(AppState& app) {
         ImGui::InputText("Paid Price", app.fPaidPrice, sizeof(app.fPaidPrice));
         ImGui::SameLine();
         ImGui::TextDisabled("(optional)");
+        ImGui::InputText("Purchase Date", app.fPurchaseDate, sizeof(app.fPurchaseDate));
+        ImGui::SameLine();
+        ImGui::TextDisabled("(optional, YYYY-MM-DD)");
         ImGui::InputText("Resale Price", app.fResalePrice, sizeof(app.fResalePrice));
         ImGui::SameLine();
         ImGui::TextDisabled("(optional estimate)");
@@ -4048,6 +4056,7 @@ static void DrawCollectionWindow(AppState& app) {
             ImGui::Separator();
             if (!w.reference.empty()) { ImGui::Text("Reference:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.reference.c_str()); }
             if (w.paidPrice > 0.0) { ImGui::Text("Paid Price:"); ImGui::SameLine(); ImGui::Text("%.2f", w.paidPrice); }
+            if (!w.purchaseDate.empty()) { ImGui::Text("Purchase Date:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.purchaseDate.c_str()); }
             if (w.resalePrice > 0.0) { ImGui::Text("Resale Price:"); ImGui::SameLine(); ImGui::Text("%.2f", w.resalePrice); }
             if (!w.style.empty())     { ImGui::Text("Style:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.style.c_str()); }
             if (!w.movement.empty())  { ImGui::Text("Movement Type:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.movement.c_str()); }
@@ -4197,7 +4206,7 @@ static bool DbRowMatches(const Watch& w, const std::string& q) {
     char resalePriceBuf[32] = {};
     if (w.paidPrice > 0.0) snprintf(priceBuf, sizeof(priceBuf), "%.2f", w.paidPrice);
     if (w.resalePrice > 0.0) snprintf(resalePriceBuf, sizeof(resalePriceBuf), "%.2f", w.resalePrice);
-    std::string hay = w.brand + " " + w.model + " " + w.reference + " " + priceBuf + " " + resalePriceBuf + " " + w.style + " " + w.movement + " " + w.caliber + " " + w.battery
+    std::string hay = w.brand + " " + w.model + " " + w.reference + " " + priceBuf + " " + w.purchaseDate + " " + resalePriceBuf + " " + w.style + " " + w.movement + " " + w.caliber + " " + w.battery
         + " " + w.caseSize + " " + w.caseHeight + " " + w.lugToLug + " " + w.lugWidth + " "
         + w.crystal + " " + w.waterResistance + " " + w.serviceDate + " " + w.batteryDate + " " + w.notes;
     return ContainsCI(hay, q);
@@ -4240,12 +4249,13 @@ static void DrawWatchDatabaseWindow(AppState& app) {
         ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX
             | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable
             | ImGuiTableFlags_Hideable | ImGuiTableFlags_SizingFixedFit;
-        if (ImGui::BeginTable("##watchdb", 18, flags, ImVec2(0, 0))) {
+        if (ImGui::BeginTable("##watchdb", 19, flags, ImVec2(0, 0))) {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Brand", ImGuiTableColumnFlags_WidthFixed, 120.0f);
             ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthFixed, 140.0f);
             ImGui::TableSetupColumn("Reference", ImGuiTableColumnFlags_WidthFixed, 110.0f);
             ImGui::TableSetupColumn("Paid Price", ImGuiTableColumnFlags_WidthFixed, 100.0f);
+            ImGui::TableSetupColumn("Purchase Date", ImGuiTableColumnFlags_WidthFixed, 125.0f);
             ImGui::TableSetupColumn("Resale Price", ImGuiTableColumnFlags_WidthFixed, 100.0f);
             ImGui::TableSetupColumn("Style", ImGuiTableColumnFlags_WidthFixed, 120.0f);
             ImGui::TableSetupColumn("Movement Type", ImGuiTableColumnFlags_WidthFixed, 140.0f);
@@ -4275,6 +4285,8 @@ static void DrawWatchDatabaseWindow(AppState& app) {
                 DbTextCell(app, "reference", w.reference);
                 ImGui::TableNextColumn();
                 DbPaidPriceCell(app, w);
+                ImGui::TableNextColumn();
+                DbTextCell(app, "purchaseDate", w.purchaseDate);
                 ImGui::TableNextColumn();
                 DbResalePriceCell(app, w);
                 ImGui::TableNextColumn();
