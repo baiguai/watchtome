@@ -399,13 +399,21 @@ static std::string UnescapeField(const std::string& s) {
 }
 //!
 
+/*!m
+    Set Status
+*/
 static void SetStatus(AppState& app, const std::string& msg);
+//!
 
+/*!m
+    Theme Color String
+*/
 static std::string ThemeColorString(const ImVec4& c) {
     char buf[96];
     snprintf(buf, sizeof(buf), "%.6f,%.6f,%.6f,%.6f", c.x, c.y, c.z, c.w);
     return buf;
 }
+//!
 
 static bool ParseThemeColor(const std::string& value, ImVec4& color) {
     float r, g, b, a;
