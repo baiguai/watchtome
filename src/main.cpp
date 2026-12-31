@@ -2412,7 +2412,7 @@ struct WindowCommandDef {
 
 static const WindowCommandDef kWindowCommands[] = {
     { "window.collection", "Collection", "Open or focus the watch collection", CmdJumpCollection },
-    { "window.watch_form", "Add / Edit Watch", "Open the watch form", CmdJumpAddWatch },
+    { "window.watch_form", "Add Watch", "Open the watch form", CmdJumpAddWatch },
     { "window.journal", "Journal", "Open or focus the wear journal", CmdJumpJournal },
     { "window.watch_database", "Watch Database", "Open or focus the editable watch table", CmdJumpWatchDatabase },
     { "window.calibre_database", "Calibre Database", "Open or focus the movement database", CmdJumpCalibreDatabase },
@@ -2499,6 +2499,47 @@ static CommandPaletteConfig DefaultCommandPaletteConfig() {
     config.actions["MovementReadingForm"] = config.actions["MovementHealth"];
     config.globalActions.push_back("palette.quit");
     return config;
+}
+
+static const char* kPaletteConfigPanels[] = {
+    "Collection", "AddWatch", "Journal", "WatchDatabase", "CalibreDatabase", "CalibreForm",
+    "CollectionTrends", "CollectionValue", "MarketTrends", "MarketPriceForm",
+    "MovementHealth", "MovementReadingForm", "Themes", "Keybindings",
+};
+
+static void WritePaletteStringArray(std::ofstream& file, const char* key, const std::vector<std::string>& values) {
+    file << key << " = [";
+    if (values.empty()) {
+        file << "]\n";
+        return;
+    }
+    file << "\n";
+    for (const std::string& value : values) file << "  \"" << value << "\",\n";
+    file << "]\n";
+}
+
+static bool WriteDefaultCommandPaletteConfig(const fs::path& path) {
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+    if (ec) return false;
+    std::ofstream file(path);
+    if (!file) return false;
+
+    CommandPaletteConfig config = DefaultCommandPaletteConfig();
+    file << "# Command palette contents. Edit command IDs and restart WatchTome to apply.\n"
+         << "# Labels, hints, and behavior are registered in the C++ command catalog.\n\n"
+         << "[palette]\n";
+    WritePaletteStringArray(file, "windows", config.windows);
+    for (const char* panel : kPaletteConfigPanels) {
+        file << "\n[window." << panel << "]\n";
+        auto sections = config.sections.find(panel);
+        WritePaletteStringArray(file, "sections", sections == config.sections.end() ? std::vector<std::string>{} : sections->second);
+        auto actions = config.actions.find(panel);
+        WritePaletteStringArray(file, "actions", actions == config.actions.end() ? std::vector<std::string>{} : actions->second);
+    }
+    file << "\n[global]\n";
+    WritePaletteStringArray(file, "actions", config.globalActions);
+    return file.good();
 }
 
 static std::string StripPaletteConfigComment(const std::string& line) {
@@ -2688,12 +2729,12 @@ static void ValidateCommandPaletteConfig(CommandPaletteConfig& config) {
     validateActions(config.globalActions, "", true);
 }
 
-static void LoadCommandPaletteConfig(const fs::path& dataDir, const fs::path& exeDir) {
+static void LoadCommandPaletteConfig(const fs::path& dataDir) {
     fs::path userConfig = dataDir / "command_palette.toml";
-    fs::path shippedConfig = exeDir / "config" / "command_palette.toml";
     std::error_code ec;
-    if (!fs::exists(userConfig, ec)) {
-        fs::copy_file(shippedConfig, userConfig, fs::copy_options::none, ec);
+    bool configExists = fs::exists(userConfig, ec);
+    if (!configExists && !ec && !WriteDefaultCommandPaletteConfig(userConfig)) {
+        std::fprintf(stderr, "Command palette config: could not create defaults at %s.\n", userConfig.string().c_str());
     }
 
     std::string error;
@@ -6021,7 +6062,7 @@ int main() {
         std::error_code ec;
         fs::create_directories(app.imagesDir, ec);
     }
-    LoadCommandPaletteConfig(app.dataDir, app.exeDir);
+    LoadCommandPaletteConfig(app.dataDir);
     LoadThemes(app);
     LoadCollection(app);
 

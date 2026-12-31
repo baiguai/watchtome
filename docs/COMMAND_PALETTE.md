@@ -1,9 +1,10 @@
 # Command palette catalog
 
-The editable palette configuration lives at `data/command_palette.toml` and is copied
-from the shipped default on first launch. Edit its command IDs to change what appears
-or their order, then restart WatchTome. If the file cannot be read, WatchTome uses the
-built-in defaults.
+The editable palette configuration lives at `data/command_palette.toml`. Builds seed
+the runtime data directory from the shipped default without overwriting an existing
+file. If the config is absent at startup, WatchTome creates it with the built-in
+defaults. Edit its command IDs to change what appears or their order, then restart
+WatchTome. If the file cannot be read, WatchTome uses the built-in defaults.
 
 This is the catalog of commands that can be enabled there. Names, descriptions,
 eligibility, and behavior are registered in `src/main.cpp`; changes to that registry

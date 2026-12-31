@@ -110,11 +110,43 @@ actions = [
   "market_trends.form_next_watch",
 ]
 
+[window.MarketPriceForm]
+sections = []
+actions = [
+  "market_trends.add_price",
+  "market_trends.submit_price",
+  "market_trends.cancel_price",
+  "market_trends.edit_price",
+  "market_trends.delete_price",
+  "market_trends.previous_watch",
+  "market_trends.next_watch",
+  "market_trends.previous_price",
+  "market_trends.next_price",
+  "market_trends.form_previous_watch",
+  "market_trends.form_next_watch",
+]
+
 [window.MovementHealth]
 sections = [
   "movement_health.graph",
   "movement_health.readings",
 ]
+actions = [
+  "movement_health.add_reading",
+  "movement_health.submit_reading",
+  "movement_health.cancel_reading",
+  "movement_health.edit_reading",
+  "movement_health.delete_reading",
+  "movement_health.previous_watch",
+  "movement_health.next_watch",
+  "movement_health.previous_reading",
+  "movement_health.next_reading",
+  "movement_health.form_previous_watch",
+  "movement_health.form_next_watch",
+]
+
+[window.MovementReadingForm]
+sections = []
 actions = [
   "movement_health.add_reading",
   "movement_health.submit_reading",
