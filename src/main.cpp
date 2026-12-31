@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include <ctime>
+#include <unordered_map>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -330,6 +331,8 @@ static void LoadThemes(AppState& app) {
     if (!loaded.empty()) kThemes = std::move(loaded);
     else SaveThemes(app);
 }
+
+static void FocusPaletteSectionChild(AppState& app, const char* section);
 
 static void SetStatus(AppState& app, const std::string& msg) {
     app.statusMessage = msg;
@@ -1978,6 +1981,7 @@ static void DrawMovementHealthWindow(AppState& app) {
                 xhi = std::max(1.0, (double)accuracyPts.size() - 1);
             }
 
+            FocusPaletteSectionChild(app, "MovementHealth/Graph");
             ImGui::BeginChild("##mhtrends", ImVec2(-320, 0), true);
             DrawLineGraph("Accuracy (s/day, +fast / -slow)", "s/day", accuracyPts, xlo, xhi, true, false);
             DrawLineGraph("Beat Error (ms)", "ms", beatPts, xlo, xhi, true, false);
@@ -1986,6 +1990,7 @@ static void DrawMovementHealthWindow(AppState& app) {
 
             ImGui::SameLine();
 
+            FocusPaletteSectionChild(app, "MovementHealth/Readings");
             ImGui::BeginChild("##mhreadings", ImVec2(0, 0), true);
             ImGui::Text("Readings (%zu)", order.size());
             ImGui::Separator();
@@ -2045,6 +2050,7 @@ struct CommandItem {
     void (*action)(AppState&);
     CommandScope scope = CommandScope::Global;
     std::string payload = {};
+    std::string id;
 };
 
 static void EnsureJournalDate(AppState& app) {
@@ -2098,7 +2104,6 @@ static void GoJournalToday(AppState& app) {
     LoadJournalNotesToBuffer(app, DateKey(app.journalYear, app.journalMonth, app.journalSelectedDay));
 }
 
-static void CmdAddWatch(AppState& app) { OpenAddWatch(app); }
 static void CmdEditWatch(AppState& app) { OpenEditWatch(app, app.selectedIndex); }
 static void CmdDeleteWatch(AppState& app) {
     if (app.selectedIndex >= 0 && app.selectedIndex < (int)app.watches.size()) {
@@ -2121,10 +2126,6 @@ static void CmdWatchFormPickCalibre(AppState& app) {
     if (!app.showAddWatch) OpenAddWatch(app);
     OpenCalibrePicker(app);
 }
-static void CmdShowCalibreDatabase(AppState& app) {
-    app.showCalibreDatabase = true;
-    RequestFocus(app, "Calibre Database");
-}
 static void CmdAddCalibre(AppState& app) { OpenAddCalibreForm(app); }
 static void CmdCalibreDatabaseEdit(AppState& app) {
     OpenEditCalibreForm(app, FindCalibreIndex(app, app.selectedCalibreId));
@@ -2134,10 +2135,6 @@ static void CmdCalibreDatabaseDelete(AppState& app) {
         app.calibreRequestDeleteConfirm = true;
         app.showCalibreDatabase = true;
     } else SetStatus(app, "No calibre selected to delete.");
-}
-static void CmdCalibreDatabaseFilter(AppState& app) {
-    app.calibreFocusFilter = true;
-    RequestFocus(app, "Calibre Database");
 }
 static void CmdCalibreDatabaseNewWatch(AppState& app) {
     int idx = FindCalibreIndex(app, app.selectedCalibreId);
@@ -2154,15 +2151,6 @@ static void CmdCalibreDatabaseNext(AppState& app) {
     app.showCalibreDatabase = true;
     ShiftCalibreSelection(app, 1);
     RequestFocus(app, "Calibre Database");
-}
-static void CmdViewCalibrePayload(AppState& app) {
-    ShowCalibreInDatabase(app, app.palettePayload);
-}
-static void CmdNewWatchWithCalibrePayload(AppState& app) {
-    int idx = FindCalibreIndex(app, app.palettePayload);
-    if (idx < 0) { SetStatus(app, "Calibre no longer exists."); return; }
-    OpenAddWatch(app);
-    ApplyCalibreToWatchForm(app, idx);
 }
 static void CloseCalibreFormAndFocus(AppState& app) {
     bool wasFromPicker = app.calibreFormFromPicker;
@@ -2186,7 +2174,6 @@ static void CmdCalibreFormBrowseImage(AppState& app) {
     if (!app.showCalibreForm) OpenAddCalibreForm(app);
     OpenFileDialog(app, 1);
 }
-static void CmdShowCollection(AppState& app) { app.showCollection = true; RequestFocus(app, "Collection"); }
 static void CmdShowJournal(AppState& app) {
     EnsureJournalDate(app);
     app.showJournal = true;
@@ -2196,24 +2183,7 @@ static void CmdShowJournal(AppState& app) {
 static void CmdJournalPrevMonth(AppState& app) { ShiftJournalMonth(app, -1); }
 static void CmdJournalNextMonth(AppState& app) { ShiftJournalMonth(app, 1); }
 static void CmdJournalToday(AppState& app) { GoJournalToday(app); }
-static void CmdJournalFilterWorn(AppState& app) {
-    app.journalFocusWornFilter = true;
-    RequestFocus(app, "Journal");
-}
 static void CmdSave(AppState& app) { SaveCollection(app); SetStatus(app, "Collection saved."); }
-static void CmdShowKeybindings(AppState& app) { app.showKeybindings = true; RequestFocus(app, "Keybindings"); }
-static void CmdShowWatchDatabase(AppState& app) {
-    app.showWatchDatabase = true;
-    RequestFocus(app, "Watch Database");
-}
-static void CmdShowCollectionTrends(AppState& app) {
-    app.showCollectionTrends = true;
-    RequestFocus(app, "Collection Trends");
-}
-static void CmdShowCollectionValue(AppState& app) {
-    app.showCollectionValue = true;
-    RequestFocus(app, "Watch Collection Value");
-}
 static void CmdShowThemes(AppState& app) {
     app.themeBeforeDialog = app.activeTheme;
     app.themeSelection = app.activeTheme;
@@ -2221,20 +2191,6 @@ static void CmdShowThemes(AppState& app) {
     app.showThemes = true;
     app.themesIgnoreEnterFrames = 2;
     RequestFocus(app, "Themes");
-}
-static void CmdShowMovementHealth(AppState& app) {
-    EnsureMovementWatch(app);
-    app.showMovementHealth = true;
-    RequestFocus(app, "Movement Health");
-}
-static void CmdMovementHealthViewWatch(AppState& app) {
-    SetMovementWatch(app, app.palettePayload);
-    EnsureMovementWatch(app);
-    app.showMovementHealth = true;
-    RequestFocus(app, "Movement Health");
-}
-static void CmdMovementHealthLogForWatch(AppState& app) {
-    OpenAddReadingForm(app, app.palettePayload);
 }
 static void CmdMovementHealthAddReading(AppState& app) {
     OpenAddReadingForm(app, app.movementWatchId);
@@ -2297,20 +2253,6 @@ static void CmdMovementHealthFormNextWatch(AppState& app) {
     RequestFocus(app, "Movement Health Reading");
 }
 
-static void CmdShowMarketTrends(AppState& app) {
-    EnsureMarketWatch(app);
-    app.showMarketTrends = true;
-    RequestFocus(app, "Market Trends");
-}
-static void CmdMarketTrendsViewWatch(AppState& app) {
-    SetMarketWatch(app, app.palettePayload);
-    EnsureMarketWatch(app);
-    app.showMarketTrends = true;
-    RequestFocus(app, "Market Trends");
-}
-static void CmdMarketTrendsLogForWatch(AppState& app) {
-    OpenAddPriceForm(app, app.palettePayload);
-}
 static void CmdMarketTrendsAddPrice(AppState& app) {
     OpenAddPriceForm(app, app.marketWatchId);
 }
@@ -2371,62 +2313,396 @@ static void CmdMarketTrendsFormNextWatch(AppState& app) {
     app.marketFormWatchId = app.watches[idx].id;
     RequestFocus(app, "Market Price Entry");
 }
+
+static void CmdFocusPaletteSection(AppState& app) {
+    const std::string& section = app.palettePayload;
+    app.commandFocusSection = section;
+    if (section.rfind("Collection/", 0) == 0) RequestFocus(app, "Collection");
+    else if (section.rfind("Journal/", 0) == 0) RequestFocus(app, "Journal");
+    else if (section.rfind("WatchDatabase/", 0) == 0) RequestFocus(app, "Watch Database");
+    else if (section.rfind("CalibreDatabase/", 0) == 0) RequestFocus(app, "Calibre Database");
+    else if (section.rfind("MarketTrends/", 0) == 0) RequestFocus(app, "Market Trends");
+    else if (section.rfind("MovementHealth/", 0) == 0) RequestFocus(app, "Movement Health");
+    else if (section.rfind("CollectionTrends/", 0) == 0) RequestFocus(app, "Collection Trends");
+    else if (section.rfind("CollectionValue/", 0) == 0) RequestFocus(app, "Watch Collection Value");
+    else if (section.rfind("Themes/", 0) == 0) RequestFocus(app, "Themes");
+
+    if (section == "Collection/Watch filter") { app.collectionFocusFilter = true; app.commandFocusSection.clear(); }
+    else if (section == "WatchDatabase/Filter") { app.databaseFocusFilter = true; app.commandFocusSection.clear(); }
+    else if (section == "CalibreDatabase/Filter") { app.calibreFocusFilter = true; app.commandFocusSection.clear(); }
+    else if (section == "Journal/Worn watches filter") { app.journalFocusWornFilter = true; app.commandFocusSection.clear(); }
+    else if (section == "Journal/Worn watches") { app.journalFocusWorn = true; }
+    else if (section == "Journal/Notes") { app.journalFocusNotes = true; app.commandFocusSection.clear(); }
+    else if (section == "Journal/Calendar") {
+        app.journalFocusWorn = false;
+        app.journalFocusNotes = false;
+        app.journalFocusWornFilter = false;
+    }
+}
+
+static void FocusPaletteSectionChild(AppState& app, const char* section) {
+    if (app.commandFocusSection == section) {
+        ImGui::SetNextWindowFocus();
+        app.commandFocusSection.clear();
+    }
+}
+
 static const CommandItem kCommands[] = {
-    { "Add Watch",              "Create a new watch entry",          CmdAddWatch,                 CommandScope::Global },
-    { "Edit Watch",             "Edit the selected watch",           CmdEditWatch,                CommandScope::Collection },
-    { "Delete Watch",           "Delete the selected watch",         CmdDeleteWatch,              CommandScope::Collection },
-    { "Save Watch Form",        "Submit Add/Edit Watch form",        CmdSubmitWatchForm,          CommandScope::AddWatch },
-    { "Browse for Image",       "Open image file picker",            CmdBrowseImage,              CommandScope::AddWatch },
-    { "Watch Form: Pick Calibre from DB", "Choose caliber from Calibre Database", CmdWatchFormPickCalibre, CommandScope::AddWatch },
-    { "Show Collection",        "Open the collection window",        CmdShowCollection,           CommandScope::Global },
-    { "Show Journal",           "Open wear journal / calendar",      CmdShowJournal,              CommandScope::Global },
-    { "Journal: Previous Month","Go back one month",                 CmdJournalPrevMonth,         CommandScope::Journal },
-    { "Journal: Next Month",    "Go forward one month",              CmdJournalNextMonth,         CommandScope::Journal },
-    { "Journal: Today",         "Jump to today",                     CmdJournalToday,             CommandScope::Journal },
-    { "Journal: Filter Watches","Filter the worn watches list",      CmdJournalFilterWorn,        CommandScope::Journal },
-    { "Show Watch Database",    "Open editable watch data table",    CmdShowWatchDatabase,        CommandScope::Global },
-    { "Show Calibre Database",  "Open calibre / movement database",  CmdShowCalibreDatabase,      CommandScope::Global },
-    { "Add Calibre",            "Add a new calibre to the database", CmdAddCalibre,               CommandScope::Global },
-    { "Calibre Database: Edit Calibre",     "Edit the selected calibre",       CmdCalibreDatabaseEdit,       CommandScope::CalibreDatabase },
-    { "Calibre Database: Delete Calibre",   "Delete the selected calibre",     CmdCalibreDatabaseDelete,     CommandScope::CalibreDatabase },
-    { "Calibre Database: Previous Calibre", "Select previous calibre",         CmdCalibreDatabasePrev,       CommandScope::CalibreDatabase },
-    { "Calibre Database: Next Calibre",     "Select next calibre",             CmdCalibreDatabaseNext,       CommandScope::CalibreDatabase },
-    { "Calibre Database: Filter",           "Focus the calibre filter box",    CmdCalibreDatabaseFilter,      CommandScope::CalibreDatabase },
-    { "Calibre Database: New Watch with Calibre", "Create a watch using this calibre", CmdCalibreDatabaseNewWatch, CommandScope::CalibreDatabase },
-    { "Calibre Form: Save",                 "Save the calibre form",           CmdCalibreFormSubmit,         CommandScope::CalibreForm },
-    { "Calibre Form: Cancel",               "Close the calibre form",          CmdCalibreFormCancel,         CommandScope::CalibreForm },
-    { "Calibre Form: Browse Image",         "Browse for a calibre image",      CmdCalibreFormBrowseImage,     CommandScope::CalibreForm },
-    { "Show Collection Trends", "Wear, case size, and style trends",  CmdShowCollectionTrends,     CommandScope::Global },
-    { "Show Collection Value",  "Total watch collection value from paid prices", CmdShowCollectionValue, CommandScope::Global },
-    { "Show Market Trends",     "Track retail/market prices over time", CmdShowMarketTrends,      CommandScope::Global },
-    { "Market Trends: Add Price",           "Open price entry form",            CmdMarketTrendsAddPrice,      CommandScope::MarketTrends },
-    { "Market Trends: Submit Price",        "Save the price form",              CmdMarketTrendsSubmitPrice,   CommandScope::MarketTrends },
-    { "Market Trends: Cancel Price",        "Close the price form",             CmdMarketTrendsCancelPrice,   CommandScope::MarketTrends },
-    { "Market Trends: Edit Price",          "Edit the selected price entry",    CmdMarketTrendsEditPrice,     CommandScope::MarketTrends },
-    { "Market Trends: Delete Price",        "Delete the selected price entry",  CmdMarketTrendsDeletePrice,   CommandScope::MarketTrends },
-    { "Market Trends: Previous Watch",      "View previous watch's prices",     CmdMarketTrendsPrevWatch,     CommandScope::MarketTrends },
-    { "Market Trends: Next Watch",          "View next watch's prices",         CmdMarketTrendsNextWatch,     CommandScope::MarketTrends },
-    { "Market Trends: Previous Price",      "Select previous price entry",      CmdMarketTrendsPrevPrice,     CommandScope::MarketTrends },
-    { "Market Trends: Next Price",          "Select next price entry",          CmdMarketTrendsNextPrice,     CommandScope::MarketTrends },
-    { "Market Trends: Form Prev Watch",     "Choose previous watch in form",    CmdMarketTrendsFormPrevWatch, CommandScope::MarketTrends },
-    { "Market Trends: Form Next Watch",     "Choose next watch in form",        CmdMarketTrendsFormNextWatch, CommandScope::MarketTrends },
-    { "Show Movement Health",   "Open movement health graphs",       CmdShowMovementHealth,       CommandScope::Global },
-    { "Movement Health: Add Reading",       "Open reading entry form",         CmdMovementHealthAddReading,      CommandScope::MovementHealth },
-    { "Movement Health: Submit Reading",    "Save the reading form",           CmdMovementHealthSubmitReading,   CommandScope::MovementHealth },
-    { "Movement Health: Cancel Reading",    "Close the reading form",          CmdMovementHealthCancelReading,   CommandScope::MovementHealth },
-    { "Movement Health: Edit Reading",      "Edit the selected reading",       CmdMovementHealthEditReading,     CommandScope::MovementHealth },
-    { "Movement Health: Delete Reading",    "Delete the selected reading",     CmdMovementHealthDeleteReading,   CommandScope::MovementHealth },
-    { "Movement Health: Previous Watch",    "View previous watch's readings",  CmdMovementHealthPrevWatch,     CommandScope::MovementHealth },
-    { "Movement Health: Next Watch",        "View next watch's readings",      CmdMovementHealthNextWatch,     CommandScope::MovementHealth },
-    { "Movement Health: Previous Reading",  "Select previous reading",         CmdMovementHealthPrevReading,   CommandScope::MovementHealth },
-    { "Movement Health: Next Reading",      "Select next reading",             CmdMovementHealthNextReading,   CommandScope::MovementHealth },
-    { "Movement Health: Form Prev Watch",   "Choose previous watch in form",   CmdMovementHealthFormPrevWatch, CommandScope::MovementHealth },
-    { "Movement Health: Form Next Watch",   "Choose next watch in form",       CmdMovementHealthFormNextWatch, CommandScope::MovementHealth },
-    { "Save Collection",        "Save data to disk",                 CmdSave,                     CommandScope::Global },
-    { "Keybindings",            "Show keyboard shortcuts",           CmdShowKeybindings,          CommandScope::Global },
-    { "Themes",                 "Pick a color theme",                CmdShowThemes,               CommandScope::Global },
+    { "Edit Watch",             "Edit the selected watch",           CmdEditWatch,                 CommandScope::Collection, {}, "watch.edit" },
+    { "Delete Watch",           "Delete the selected watch",         CmdDeleteWatch,              CommandScope::Collection, {}, "watch.delete" },
+    { "Save Watch Form",        "Submit Add/Edit Watch form",        CmdSubmitWatchForm,          CommandScope::AddWatch, {}, "watch_form.save" },
+    { "Browse for Image",       "Open image file picker",            CmdBrowseImage,              CommandScope::AddWatch, {}, "watch_form.browse_image" },
+    { "Watch Form: Pick Calibre from DB", "Choose calibre from Calibre Database", CmdWatchFormPickCalibre, CommandScope::AddWatch, {}, "watch_form.pick_calibre" },
+    { "Journal: Previous Month", "Go back one month",                 CmdJournalPrevMonth,         CommandScope::Journal, {}, "journal.previous_month" },
+    { "Journal: Next Month",     "Go forward one month",              CmdJournalNextMonth,         CommandScope::Journal, {}, "journal.next_month" },
+    { "Journal: Today",          "Jump to today",                     CmdJournalToday,             CommandScope::Journal, {}, "journal.today" },
+    { "Calibre Database: Edit Calibre", "Edit the selected calibre", CmdCalibreDatabaseEdit,       CommandScope::CalibreDatabase, {}, "calibre_database.edit" },
+    { "Calibre Database: Delete Calibre", "Delete the selected calibre", CmdCalibreDatabaseDelete, CommandScope::CalibreDatabase, {}, "calibre_database.delete" },
+    { "Calibre Database: Previous Calibre", "Select previous calibre", CmdCalibreDatabasePrev,    CommandScope::CalibreDatabase, {}, "calibre_database.previous" },
+    { "Calibre Database: Next Calibre", "Select next calibre",       CmdCalibreDatabaseNext,      CommandScope::CalibreDatabase, {}, "calibre_database.next" },
+    { "Calibre Database: New Watch with Calibre", "Create a watch using this calibre", CmdCalibreDatabaseNewWatch, CommandScope::CalibreDatabase, {}, "calibre_database.new_watch" },
+    { "Calibre Form: Save",      "Save the calibre form",             CmdCalibreFormSubmit,        CommandScope::CalibreForm, {}, "calibre_form.save" },
+    { "Calibre Form: Cancel",    "Close the calibre form",           CmdCalibreFormCancel,        CommandScope::CalibreForm, {}, "calibre_form.cancel" },
+    { "Calibre Form: Browse Image", "Browse for a calibre image",     CmdCalibreFormBrowseImage,   CommandScope::CalibreForm, {}, "calibre_form.browse_image" },
+    { "Market Trends: Add Price", "Open price entry form",            CmdMarketTrendsAddPrice,     CommandScope::MarketTrends, {}, "market_trends.add_price" },
+    { "Market Trends: Submit Price", "Save the price form",           CmdMarketTrendsSubmitPrice,  CommandScope::MarketTrends, {}, "market_trends.submit_price" },
+    { "Market Trends: Cancel Price", "Close the price form",          CmdMarketTrendsCancelPrice,  CommandScope::MarketTrends, {}, "market_trends.cancel_price" },
+    { "Market Trends: Edit Price", "Edit the selected price entry",   CmdMarketTrendsEditPrice,    CommandScope::MarketTrends, {}, "market_trends.edit_price" },
+    { "Market Trends: Delete Price", "Delete the selected price entry", CmdMarketTrendsDeletePrice, CommandScope::MarketTrends, {}, "market_trends.delete_price" },
+    { "Market Trends: Previous Watch", "View previous watch's prices", CmdMarketTrendsPrevWatch,  CommandScope::MarketTrends, {}, "market_trends.previous_watch" },
+    { "Market Trends: Next Watch", "View next watch's prices",        CmdMarketTrendsNextWatch,    CommandScope::MarketTrends, {}, "market_trends.next_watch" },
+    { "Market Trends: Previous Price", "Select previous price entry", CmdMarketTrendsPrevPrice,   CommandScope::MarketTrends, {}, "market_trends.previous_price" },
+    { "Market Trends: Next Price", "Select next price entry",         CmdMarketTrendsNextPrice,   CommandScope::MarketTrends, {}, "market_trends.next_price" },
+    { "Market Trends: Form Prev Watch", "Choose previous watch in form", CmdMarketTrendsFormPrevWatch, CommandScope::MarketTrends, {}, "market_trends.form_previous_watch" },
+    { "Market Trends: Form Next Watch", "Choose next watch in form",  CmdMarketTrendsFormNextWatch, CommandScope::MarketTrends, {}, "market_trends.form_next_watch" },
+    { "Movement Health: Add Reading", "Open reading entry form",     CmdMovementHealthAddReading, CommandScope::MovementHealth, {}, "movement_health.add_reading" },
+    { "Movement Health: Submit Reading", "Save the reading form",    CmdMovementHealthSubmitReading, CommandScope::MovementHealth, {}, "movement_health.submit_reading" },
+    { "Movement Health: Cancel Reading", "Close the reading form",   CmdMovementHealthCancelReading, CommandScope::MovementHealth, {}, "movement_health.cancel_reading" },
+    { "Movement Health: Edit Reading", "Edit the selected reading",  CmdMovementHealthEditReading, CommandScope::MovementHealth, {}, "movement_health.edit_reading" },
+    { "Movement Health: Delete Reading", "Delete the selected reading", CmdMovementHealthDeleteReading, CommandScope::MovementHealth, {}, "movement_health.delete_reading" },
+    { "Movement Health: Previous Watch", "View previous watch's readings", CmdMovementHealthPrevWatch, CommandScope::MovementHealth, {}, "movement_health.previous_watch" },
+    { "Movement Health: Next Watch", "View next watch's readings",   CmdMovementHealthNextWatch,   CommandScope::MovementHealth, {}, "movement_health.next_watch" },
+    { "Movement Health: Previous Reading", "Select previous reading", CmdMovementHealthPrevReading, CommandScope::MovementHealth, {}, "movement_health.previous_reading" },
+    { "Movement Health: Next Reading", "Select next reading",        CmdMovementHealthNextReading, CommandScope::MovementHealth, {}, "movement_health.next_reading" },
+    { "Movement Health: Form Prev Watch", "Choose previous watch in form", CmdMovementHealthFormPrevWatch, CommandScope::MovementHealth, {}, "movement_health.form_previous_watch" },
+    { "Movement Health: Form Next Watch", "Choose next watch in form", CmdMovementHealthFormNextWatch, CommandScope::MovementHealth, {}, "movement_health.form_next_watch" },
+    { "Save Collection",         "Save data to disk",                 CmdSave,                      CommandScope::Global, {}, "collection.save" },
 };
 static const int kCommandCount = (int)(sizeof(kCommands) / sizeof(kCommands[0]));
+
+static void CmdJumpCollection(AppState& app);
+static void CmdJumpAddWatch(AppState& app);
+static void CmdJumpJournal(AppState& app);
+static void CmdJumpWatchDatabase(AppState& app);
+static void CmdJumpCalibreDatabase(AppState& app);
+static void CmdJumpCalibreForm(AppState& app);
+static void CmdJumpCollectionTrends(AppState& app);
+static void CmdJumpCollectionValue(AppState& app);
+static void CmdJumpMarketTrends(AppState& app);
+static void CmdJumpMovementHealth(AppState& app);
+static void CmdJumpThemes(AppState& app);
+static void CmdJumpKeybindings(AppState& app);
+
+struct WindowCommandDef {
+    const char* id;
+    const char* name;
+    const char* hint;
+    void (*action)(AppState&);
+};
+
+static const WindowCommandDef kWindowCommands[] = {
+    { "window.collection", "Collection", "Open or focus the watch collection", CmdJumpCollection },
+    { "window.watch_form", "Add / Edit Watch", "Open the watch form", CmdJumpAddWatch },
+    { "window.journal", "Journal", "Open or focus the wear journal", CmdJumpJournal },
+    { "window.watch_database", "Watch Database", "Open or focus the editable watch table", CmdJumpWatchDatabase },
+    { "window.calibre_database", "Calibre Database", "Open or focus the movement database", CmdJumpCalibreDatabase },
+    { "window.calibre_form", "Calibre Form", "Open or focus the add/edit calibre form", CmdJumpCalibreForm },
+    { "window.collection_trends", "Collection Trends", "Open or focus collection trends", CmdJumpCollectionTrends },
+    { "window.collection_value", "Collection Value", "Open or focus collection value", CmdJumpCollectionValue },
+    { "window.market_trends", "Market Trends", "Open or focus market trends", CmdJumpMarketTrends },
+    { "window.movement_health", "Movement Health", "Open or focus movement health", CmdJumpMovementHealth },
+    { "window.themes", "Themes", "Open or focus theme settings", CmdJumpThemes },
+    { "window.keybindings", "Keybindings", "Open or focus keyboard shortcuts", CmdJumpKeybindings },
+};
+
+struct SectionCommandDef {
+    const char* id;
+    const char* panel;
+    const char* name;
+    const char* hint;
+    const char* target;
+};
+
+static const SectionCommandDef kSectionCommands[] = {
+    { "collection.filter", "Collection", "Watch filter", "Focus the collection filter", "Collection/Watch filter" },
+    { "collection.watches", "Collection", "Watch list", "Focus the watches list", "Collection/Watches" },
+    { "collection.details", "Collection", "Watch details", "Focus the selected watch details", "Collection/Details" },
+    { "journal.calendar", "Journal", "Calendar", "Focus the journal calendar", "Journal/Calendar" },
+    { "journal.day_details", "Journal", "Day details", "Focus the selected day's details", "Journal/Day details" },
+    { "journal.worn_filter", "Journal", "Worn watches filter", "Focus the worn watches filter", "Journal/Worn watches filter" },
+    { "journal.worn_watches", "Journal", "Worn watches", "Focus the worn watches list", "Journal/Worn watches" },
+    { "journal.notes", "Journal", "Notes", "Focus the journal notes", "Journal/Notes" },
+    { "watch_database.filter", "WatchDatabase", "Watch filter", "Focus the database filter", "WatchDatabase/Filter" },
+    { "watch_database.table", "WatchDatabase", "Watch table", "Focus the editable watch table", "WatchDatabase/Table" },
+    { "calibre_database.filter", "CalibreDatabase", "Calibre filter", "Focus the calibre filter", "CalibreDatabase/Filter" },
+    { "calibre_database.details", "CalibreDatabase", "Calibre details", "Focus the selected calibre details", "CalibreDatabase/Details" },
+    { "market_trends.graph", "MarketTrends", "Price graph", "Focus the price graph", "MarketTrends/Graph" },
+    { "market_trends.entries", "MarketTrends", "Price entries", "Focus the price entries list", "MarketTrends/Entries" },
+    { "movement_health.graph", "MovementHealth", "Movement graph", "Focus the movement graph", "MovementHealth/Graph" },
+    { "movement_health.readings", "MovementHealth", "Readings", "Focus the movement readings list", "MovementHealth/Readings" },
+    { "collection_trends.charts", "CollectionTrends", "Trend charts", "Focus the collection trend charts", "CollectionTrends/Charts" },
+    { "collection_value.table", "CollectionValue", "Value table", "Focus the watch value table", "CollectionValue/Table" },
+    { "collection_value.brands", "CollectionValue", "Brand totals", "Focus the brand totals", "CollectionValue/Brands" },
+    { "themes.list", "Themes", "Theme list", "Focus the theme list", "Themes/List" },
+};
+
+struct CommandPaletteConfig {
+    std::vector<std::string> windows;
+    std::unordered_map<std::string, std::vector<std::string>> sections;
+    std::unordered_map<std::string, std::vector<std::string>> actions;
+    std::vector<std::string> globalActions;
+};
+
+static CommandPaletteConfig gCommandPaletteConfig;
+
+static std::string PaletteConfigPanelForScope(CommandScope scope) {
+    switch (scope) {
+        case CommandScope::Collection: return "Collection";
+        case CommandScope::AddWatch: return "AddWatch";
+        case CommandScope::Journal: return "Journal";
+        case CommandScope::WatchDatabase: return "WatchDatabase";
+        case CommandScope::CalibreDatabase: return "CalibreDatabase";
+        case CommandScope::CalibreForm: return "CalibreForm";
+        case CommandScope::CollectionTrends: return "CollectionTrends";
+        case CommandScope::CollectionValue: return "CollectionValue";
+        case CommandScope::MarketTrends: return "MarketTrends";
+        case CommandScope::MovementHealth: return "MovementHealth";
+        case CommandScope::Themes: return "Themes";
+        case CommandScope::Keybindings: return "Keybindings";
+        case CommandScope::FileDialog: return "FileDialog";
+        case CommandScope::Global: break;
+    }
+    return {};
+}
+
+static CommandPaletteConfig DefaultCommandPaletteConfig() {
+    CommandPaletteConfig config;
+    for (const WindowCommandDef& command : kWindowCommands) config.windows.push_back(command.id);
+    for (const SectionCommandDef& command : kSectionCommands)
+        config.sections[command.panel].push_back(command.id);
+    for (int i = 0; i < kCommandCount; ++i) {
+        const CommandItem& command = kCommands[i];
+        if (command.scope == CommandScope::Global) config.globalActions.push_back(command.id);
+        else config.actions[PaletteConfigPanelForScope(command.scope)].push_back(command.id);
+    }
+    config.actions["MarketPriceForm"] = config.actions["MarketTrends"];
+    config.actions["MovementReadingForm"] = config.actions["MovementHealth"];
+    config.globalActions.push_back("palette.quit");
+    return config;
+}
+
+static std::string StripPaletteConfigComment(const std::string& line) {
+    bool quoted = false;
+    bool escaped = false;
+    for (size_t i = 0; i < line.size(); ++i) {
+        char ch = line[i];
+        if (escaped) { escaped = false; continue; }
+        if (quoted && ch == '\\') { escaped = true; continue; }
+        if (ch == '"') quoted = !quoted;
+        else if (ch == '#' && !quoted) return line.substr(0, i);
+    }
+    return line;
+}
+
+static int PaletteArrayBracketBalance(const std::string& text) {
+    int balance = 0;
+    bool quoted = false;
+    bool escaped = false;
+    for (char ch : text) {
+        if (escaped) { escaped = false; continue; }
+        if (quoted && ch == '\\') { escaped = true; continue; }
+        if (ch == '"') quoted = !quoted;
+        else if (!quoted && ch == '[') ++balance;
+        else if (!quoted && ch == ']') --balance;
+    }
+    return balance;
+}
+
+static bool ParsePaletteStringArray(const std::string& text, std::vector<std::string>& values) {
+    std::string input = Trim(text);
+    if (input.size() < 2 || input.front() != '[' || input.back() != ']') return false;
+    size_t i = 1;
+    const size_t end = input.size() - 1;
+    values.clear();
+    while (i < end) {
+        while (i < end && (std::isspace((unsigned char)input[i]) || input[i] == ',')) ++i;
+        if (i == end) break;
+        if (input[i++] != '"') return false;
+        std::string value;
+        bool closed = false;
+        while (i < end) {
+            char ch = input[i++];
+            if (ch == '\\') {
+                if (i >= end) return false;
+                char escaped = input[i++];
+                if (escaped != '\\' && escaped != '"') return false;
+                value.push_back(escaped);
+            } else if (ch == '"') {
+                closed = true;
+                break;
+            } else {
+                value.push_back(ch);
+            }
+        }
+        if (!closed || value.empty()) return false;
+        values.push_back(value);
+        while (i < end && std::isspace((unsigned char)input[i])) ++i;
+        if (i < end && input[i] != ',') return false;
+    }
+    return true;
+}
+
+static bool ParseCommandPaletteConfig(const fs::path& path, CommandPaletteConfig& config, std::string& error) {
+    std::ifstream file(path);
+    if (!file) { error = "could not open file"; return false; }
+
+    CommandPaletteConfig parsed;
+    std::string table;
+    std::string line;
+    int lineNumber = 0;
+    bool sawWindows = false;
+    bool sawGlobalActions = false;
+    while (std::getline(file, line)) {
+        ++lineNumber;
+        line = Trim(StripPaletteConfigComment(line));
+        if (line.empty()) continue;
+        if (line.front() == '[') {
+            if (line.back() != ']') { error = "line " + std::to_string(lineNumber) + ": malformed table"; return false; }
+            table = Trim(line.substr(1, line.size() - 2));
+            if (table != "palette" && table != "global" && table.rfind("window.", 0) != 0) {
+                error = "line " + std::to_string(lineNumber) + ": unknown table " + table;
+                return false;
+            }
+            continue;
+        }
+
+        size_t equals = line.find('=');
+        if (equals == std::string::npos) { error = "line " + std::to_string(lineNumber) + ": expected key = value"; return false; }
+        std::string key = Trim(line.substr(0, equals));
+        std::string value = Trim(StripPaletteConfigComment(line.substr(equals + 1)));
+        if (value.empty() || value.front() != '[') { error = "line " + std::to_string(lineNumber) + ": expected a string array"; return false; }
+        while (PaletteArrayBracketBalance(value) > 0 && std::getline(file, line)) {
+            ++lineNumber;
+            value += "\n" + Trim(StripPaletteConfigComment(line));
+        }
+        if (PaletteArrayBracketBalance(value) != 0) { error = "line " + std::to_string(lineNumber) + ": unclosed array"; return false; }
+
+        std::vector<std::string> values;
+        if (!ParsePaletteStringArray(value, values)) { error = "line " + std::to_string(lineNumber) + ": invalid string array"; return false; }
+        if (table == "palette" && key == "windows") {
+            parsed.windows = std::move(values);
+            sawWindows = true;
+        } else if (table == "global" && key == "actions") {
+            parsed.globalActions = std::move(values);
+            sawGlobalActions = true;
+        } else if (table.rfind("window.", 0) == 0 && key == "sections") {
+            parsed.sections[table.substr(7)] = std::move(values);
+        } else if (table.rfind("window.", 0) == 0 && key == "actions") {
+            parsed.actions[table.substr(7)] = std::move(values);
+        } else {
+            error = "line " + std::to_string(lineNumber) + ": unsupported key " + key + " in [" + table + "]";
+            return false;
+        }
+    }
+    if (!sawWindows || !sawGlobalActions) {
+        error = "[palette].windows and [global].actions are required";
+        return false;
+    }
+    config = std::move(parsed);
+    return true;
+}
+
+static bool PaletteIdIn(const std::vector<std::string>& ids, const std::string& id) {
+    return std::find(ids.begin(), ids.end(), id) != ids.end();
+}
+
+static bool ScopeAllowsPalettePanel(CommandScope scope, const std::string& panel) {
+    if (PaletteConfigPanelForScope(scope) == panel) return true;
+    if (scope == CommandScope::MarketTrends && panel == "MarketPriceForm") return true;
+    if (scope == CommandScope::MovementHealth && panel == "MovementReadingForm") return true;
+    return false;
+}
+
+static void ValidateCommandPaletteConfig(CommandPaletteConfig& config) {
+    auto warn = [](const std::string& message) { std::fprintf(stderr, "Command palette config: %s\n", message.c_str()); };
+    auto knownPanel = [](const std::string& panel) {
+        if (panel == "MarketPriceForm" || panel == "MovementReadingForm" || panel == "Keybindings" || panel == "FileDialog") return true;
+        for (const SectionCommandDef& item : kSectionCommands) if (panel == item.panel) return true;
+        for (int i = 0; i < kCommandCount; ++i)
+            if (panel == PaletteConfigPanelForScope(kCommands[i].scope)) return true;
+        return false;
+    };
+    auto uniqueAndKnown = [&](std::vector<std::string>& ids, auto findDefinition, const std::string& context) {
+        std::vector<std::string> accepted;
+        for (const std::string& id : ids) {
+            if (PaletteIdIn(accepted, id)) continue;
+            if (!findDefinition(id)) { warn("unknown command id '" + id + "' in " + context); continue; }
+            accepted.push_back(id);
+        }
+        ids = std::move(accepted);
+    };
+
+    uniqueAndKnown(config.windows, [](const std::string& id) -> const WindowCommandDef* {
+        for (const auto& item : kWindowCommands) if (id == item.id) return &item;
+        return nullptr;
+    }, "[palette].windows");
+    for (auto& [panel, ids] : config.sections) {
+        if (!knownPanel(panel)) {
+            warn("unknown window context '" + panel + "' in sections list");
+            ids.clear();
+            continue;
+        }
+        uniqueAndKnown(ids, [&](const std::string& id) -> const SectionCommandDef* {
+            for (const auto& item : kSectionCommands) if (id == item.id && panel == item.panel) return &item;
+            return nullptr;
+        }, "[window." + panel + "].sections");
+    }
+    auto validateActions = [&](std::vector<std::string>& ids, const std::string& panel, bool global) {
+        uniqueAndKnown(ids, [&](const std::string& id) {
+            if (global && id == "palette.quit") return true;
+            for (int i = 0; i < kCommandCount; ++i) {
+                const CommandItem& item = kCommands[i];
+                if (item.id == id && (global ? item.scope == CommandScope::Global : ScopeAllowsPalettePanel(item.scope, panel))) return true;
+            }
+            return false;
+        }, global ? "[global].actions" : "[window." + panel + "].actions");
+    };
+    for (auto& [panel, ids] : config.actions) {
+        if (!knownPanel(panel)) {
+            warn("unknown window context '" + panel + "' in actions list");
+            ids.clear();
+            continue;
+        }
+        validateActions(ids, panel, false);
+    }
+    validateActions(config.globalActions, "", true);
+}
+
+static void LoadCommandPaletteConfig(const fs::path& dataDir, const fs::path& exeDir) {
+    fs::path userConfig = dataDir / "command_palette.toml";
+    fs::path shippedConfig = exeDir / "config" / "command_palette.toml";
+    std::error_code ec;
+    if (!fs::exists(userConfig, ec)) {
+        fs::copy_file(shippedConfig, userConfig, fs::copy_options::none, ec);
+    }
+
+    std::string error;
+    if (!ParseCommandPaletteConfig(userConfig, gCommandPaletteConfig, error)) {
+        std::fprintf(stderr, "Command palette config: %s; using built-in defaults.\n", error.c_str());
+        gCommandPaletteConfig = DefaultCommandPaletteConfig();
+    }
+    ValidateCommandPaletteConfig(gCommandPaletteConfig);
+}
 
 static void DrawFileDialog(AppState& app) {
     if (!app.showFileDialog) return;
@@ -2893,6 +3169,7 @@ static void DrawCalibreDatabaseWindow(AppState& app) {
         ImGui::SameLine();
 
         // Right: detail pane
+        FocusPaletteSectionChild(app, "CalibreDatabase/Details");
         ImGui::BeginChild("##caldetails", ImVec2(0, 0), true);
         selCalIdx = FindCalibreIndex(app, app.selectedCalibreId);
         if (selCalIdx >= 0 && std::find(filtered.begin(), filtered.end(), selCalIdx) == filtered.end()) selCalIdx = -1;
@@ -3395,6 +3672,7 @@ static void DrawCollectionWindow(AppState& app) {
         const float listW = std::clamp(app.collectionWatchesWidth, minListW, maxListW);
         const float panelH = collectionAvail.y;
 
+        FocusPaletteSectionChild(app, "Collection/Watches");
         ImGui::BeginChild("##list", ImVec2(listW, panelH), true);
         ImGui::TextUnformatted("Watches");
         ImGui::SetNextItemWidth(-1.0f);
@@ -3490,6 +3768,7 @@ static void DrawCollectionWindow(AppState& app) {
         ImGui::SameLine(0.0f, 0.0f);
 
         // Right panel: details
+        FocusPaletteSectionChild(app, "Collection/Details");
         ImGui::BeginChild("##details", ImVec2(0, 0), true);
         if (app.selectedIndex >= 0 && app.selectedIndex < (int)app.watches.size()) {
             Watch& w = app.watches[app.selectedIndex];
@@ -3690,6 +3969,7 @@ static void DrawWatchDatabaseWindow(AppState& app) {
         ImGui::TextDisabled("(%zu of %zu watches)", shown, app.watches.size());
         ImGui::Separator();
 
+        FocusPaletteSectionChild(app, "WatchDatabase/Table");
         ImGui::BeginChild("##dbtable", ImVec2(0, 0), true);
         ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX
             | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable
@@ -3803,6 +4083,7 @@ static void DrawThemesWindow(AppState& app) {
         ImGui::TextDisabled("Swatches: Background, Frame, Accent, Text");
         ImGui::Separator();
 
+        FocusPaletteSectionChild(app, "Themes/List");
         ImGui::BeginChild("##themelist", ImVec2(0, 185), true);
         bool navPressed = ImGui::IsKeyPressed(ImGuiKey_J) || ImGui::IsKeyPressed(ImGuiKey_K)
             || ImGui::IsKeyPressed(ImGuiKey_UpArrow) || ImGui::IsKeyPressed(ImGuiKey_DownArrow)
@@ -4071,6 +4352,7 @@ static void DrawMarketTrendsWindow(AppState& app) {
                 // keep range but ensure point is visible; DrawLineGraph handles mapping
             }
 
+            FocusPaletteSectionChild(app, "MarketTrends/Graph");
             ImGui::BeginChild("##marketgraph", ImVec2(-360, 0), true);
             ImGui::Text("Price Trend (%d - %d)", app.marketYearFrom, app.marketYearTo);
             ImGui::Separator();
@@ -4092,6 +4374,7 @@ static void DrawMarketTrendsWindow(AppState& app) {
             ImGui::EndChild();
 
             ImGui::SameLine();
+            FocusPaletteSectionChild(app, "MarketTrends/Entries");
             ImGui::BeginChild("##marketlist", ImVec2(0, 0), true);
             ImGui::Text("Price Entries (%zu)", order.size());
             ImGui::Separator();
@@ -4133,6 +4416,10 @@ static void CmdJumpAddWatch(AppState& app) { if (app.showAddWatch) RequestFocus(
 static void CmdJumpJournal(AppState& app) { if (app.showJournal) RequestFocus(app, "Journal"); else CmdShowJournal(app); }
 static void CmdJumpWatchDatabase(AppState& app) { app.showWatchDatabase = true; RequestFocus(app, "Watch Database"); }
 static void CmdJumpCalibreDatabase(AppState& app) { app.showCalibreDatabase = true; RequestFocus(app, "Calibre Database"); }
+static void CmdJumpCalibreForm(AppState& app) {
+    if (app.showCalibreForm) RequestFocus(app, "CalibreForm");
+    else CmdAddCalibre(app);
+}
 static void CmdJumpCollectionTrends(AppState& app) { app.showCollectionTrends = true; RequestFocus(app, "Collection Trends"); }
 static void CmdJumpCollectionValue(AppState& app) { app.showCollectionValue = true; RequestFocus(app, "Watch Collection Value"); }
 static void CmdJumpMarketTrends(AppState& app) { EnsureMarketWatch(app); app.showMarketTrends = true; RequestFocus(app, "Market Trends"); }
@@ -4140,9 +4427,30 @@ static void CmdJumpMovementHealth(AppState& app) { EnsureMovementWatch(app); app
 static void CmdJumpThemes(AppState& app) { if (app.showThemes) RequestFocus(app, "Themes"); else CmdShowThemes(app); }
 static void CmdJumpKeybindings(AppState& app) { app.showKeybindings = true; RequestFocus(app, "Keybindings"); }
 
+static bool FocusedPanelIsOpen(const AppState& app) {
+    const std::string& panel = app.focusedPanel;
+    if (panel == "Collection") return app.showCollection;
+    if (panel == "AddWatch") return app.showAddWatch;
+    if (panel == "Journal") return app.showJournal;
+    if (panel == "WatchDatabase") return app.showWatchDatabase;
+    if (panel == "CalibreDatabase") return app.showCalibreDatabase;
+    if (panel == "CalibreForm") return app.showCalibreForm;
+    if (panel == "CollectionTrends") return app.showCollectionTrends;
+    if (panel == "CollectionValue") return app.showCollectionValue;
+    if (panel == "MarketTrends") return app.showMarketTrends;
+    if (panel == "MarketPriceForm") return app.showMarketPriceForm;
+    if (panel == "MovementHealth") return app.showMovementHealth;
+    if (panel == "MovementReadingForm") return app.showMovementReadingForm;
+    if (panel == "Themes") return app.showThemes;
+    if (panel == "Keybindings") return app.showKeybindings;
+    if (panel == "FileDialog") return app.showFileDialog;
+    return false;
+}
+
 static bool CommandVisibleForFocus(const AppState& app, const CommandItem& c) {
     const std::string& f = app.focusedPanel;
     if (c.scope == CommandScope::Global) return true;
+    if (!FocusedPanelIsOpen(app)) return false;
     if (c.scope == CommandScope::Collection) return f == "Collection";
     if (c.scope == CommandScope::AddWatch) return f == "AddWatch";
     if (c.scope == CommandScope::Journal) return f == "Journal";
@@ -4173,98 +4481,165 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
     if (ImGui::BeginPopupModal("Command Palette", &app.showCommandPalette, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsWindowDocked() && ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             app.showCommandPalette = false;
+            app.commandResultsSelected = false;
+            app.commandResultsFocusPending = false;
             ImGui::CloseCurrentPopup();
         }
         bool submitted = ImGui::InputText("##cmd", app.commandQuery, sizeof(app.commandQuery),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        bool queryChanged = ImGui::IsItemEdited();
+        bool queryClicked = ImGui::IsItemClicked();
+        if (queryChanged || queryClicked) {
+            app.commandSelection = 0;
+            app.commandResultsSelected = false;
+            app.commandResultsFocusPending = false;
+        }
         if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere(-1);
 
-        std::vector<CommandItem> commands;
-        // Jump commands for visible tools
-        if (app.showCollection)      commands.push_back({ "Jump to Collection", "Focus the Collection window", CmdJumpCollection, CommandScope::Global });
-        if (app.showAddWatch)        commands.push_back({ "Jump to Add/Edit Watch", "Focus the watch form", CmdJumpAddWatch, CommandScope::Global });
-        if (app.showJournal)         commands.push_back({ "Jump to Journal", "Focus the Journal window", CmdJumpJournal, CommandScope::Global });
-        if (app.showWatchDatabase)   commands.push_back({ "Jump to Watch Database", "Focus the Watch Database", CmdJumpWatchDatabase, CommandScope::Global });
-        if (app.showCalibreDatabase) commands.push_back({ "Jump to Calibre Database", "Focus the Calibre Database", CmdJumpCalibreDatabase, CommandScope::Global });
-        if (app.showCollectionTrends)commands.push_back({ "Jump to Collection Trends", "Focus Collection Trends", CmdJumpCollectionTrends, CommandScope::Global });
-        if (app.showCollectionValue) commands.push_back({ "Jump to Collection Value", "Focus Watch Collection Value", CmdJumpCollectionValue, CommandScope::Global });
-        if (app.showMarketTrends)    commands.push_back({ "Jump to Market Trends", "Focus Market Trends", CmdJumpMarketTrends, CommandScope::Global });
-        if (app.showMovementHealth)  commands.push_back({ "Jump to Movement Health", "Focus Movement Health", CmdJumpMovementHealth, CommandScope::Global });
-        if (app.showThemes)          commands.push_back({ "Jump to Themes", "Focus Themes", CmdJumpThemes, CommandScope::Global });
-        if (app.showKeybindings)     commands.push_back({ "Jump to Keybindings", "Focus Keybindings", CmdJumpKeybindings, CommandScope::Global });
+        struct PaletteEntry {
+            std::string group;
+            CommandItem command;
+            bool requestsQuit = false;
+        };
+        std::vector<PaletteEntry> commands;
+        auto addCommand = [&](const std::string& group, const CommandItem& command, bool requestsQuit = false) {
+            commands.push_back({ group, command, requestsQuit });
+        };
 
-        // Static commands filtered by focus scope (global always shown)
-        for (int i = 0; i < kCommandCount; ++i) {
-            if (CommandVisibleForFocus(app, kCommands[i])) commands.push_back(kCommands[i]);
+        for (const std::string& id : gCommandPaletteConfig.windows) {
+            for (const WindowCommandDef& window : kWindowCommands) {
+                if (id == window.id) {
+                    addCommand("Windows to open or focus", { window.name, window.hint, window.action, CommandScope::Global, {}, {} });
+                    break;
+                }
+            }
         }
+        if (FocusedPanelIsOpen(app)) {
+            auto sectionIds = gCommandPaletteConfig.sections.find(app.focusedPanel);
+            if (sectionIds != gCommandPaletteConfig.sections.end()) {
+                for (const std::string& id : sectionIds->second) {
+                    for (const SectionCommandDef& section : kSectionCommands) {
+                        if (id == section.id) {
+                            addCommand("Sections in " + app.focusedPanel,
+                                { section.name, section.hint, CmdFocusPaletteSection, CommandScope::Global, section.target, {} });
+                            break;
+                        }
+                    }
+                }
+            }
 
-        // Per-watch actions (global-ish but useful; keep available)
-        for (const auto& w : app.watches) {
-            std::string label = WatchLabel(w);
-            commands.push_back({ "Market Trends: View " + label, "Show price trend for " + label, CmdMarketTrendsViewWatch, CommandScope::Global, w.id });
-            commands.push_back({ "Market Trends: Log for " + label, "Add a price entry for " + label, CmdMarketTrendsLogForWatch, CommandScope::Global, w.id });
-            if (!IsMovementHealthWatch(w)) continue;
-            commands.push_back({ "Movement Health: View " + label, "Show readings and graph for " + label, CmdMovementHealthViewWatch, CommandScope::Global, w.id });
-            commands.push_back({ "Movement Health: Log for " + label, "Add a reading for " + label, CmdMovementHealthLogForWatch, CommandScope::Global, w.id });
+            std::string actionPanel = app.focusedPanel;
+            auto actionIds = gCommandPaletteConfig.actions.find(actionPanel);
+            if (actionIds == gCommandPaletteConfig.actions.end()) {
+                if (actionPanel == "MarketPriceForm") actionPanel = "MarketTrends";
+                else if (actionPanel == "MovementReadingForm") actionPanel = "MovementHealth";
+                actionIds = gCommandPaletteConfig.actions.find(actionPanel);
+            }
+            if (actionIds != gCommandPaletteConfig.actions.end()) {
+                for (const std::string& id : actionIds->second) {
+                    for (int i = 0; i < kCommandCount; ++i) {
+                        const CommandItem& command = kCommands[i];
+                        if (id == command.id && CommandVisibleForFocus(app, command)) {
+                            addCommand("Actions in " + app.focusedPanel, command);
+                            break;
+                        }
+                    }
+                }
+            }
         }
-
-        // Per-calibre actions (jump to calibre details, or create a linked watch)
-        for (const auto& c : app.calibres) {
-            std::string label = CalibreListLabel(c);
-            commands.push_back({ "Calibre: View " + label, "Show this calibre in the Calibre Database", CmdViewCalibrePayload, CommandScope::Global, c.id });
-            commands.push_back({ "Calibre: New Watch with " + label, "Add a watch linked to this calibre", CmdNewWatchWithCalibrePayload, CommandScope::Global, c.id });
+        for (const std::string& id : gCommandPaletteConfig.globalActions) {
+            if (id == "palette.quit") {
+                addCommand("Global actions", { "Quit", "Exit the application", nullptr, CommandScope::Global, {}, id }, true);
+                continue;
+            }
+            for (int i = 0; i < kCommandCount; ++i) {
+                const CommandItem& command = kCommands[i];
+                if (id == command.id) {
+                    addCommand("Global actions", command);
+                    break;
+                }
+            }
         }
 
         std::vector<int> matches;
         for (int i = 0; i < (int)commands.size(); ++i) {
-            if (ContainsCI(commands[i].name, app.commandQuery) || ContainsCI(commands[i].hint, app.commandQuery))
+            const CommandItem& command = commands[i].command;
+            if (ContainsCI(command.name, app.commandQuery) || ContainsCI(command.hint, app.commandQuery))
                 matches.push_back(i);
         }
-        bool showQuit = ContainsCI("Quit", app.commandQuery) || ContainsCI("Exit application", app.commandQuery);
+        if (app.commandSelection >= (int)matches.size() || app.commandSelection < 0) app.commandSelection = 0;
 
-        if (app.commandSelection >= (int)matches.size() + (showQuit ? 1 : 0)) app.commandSelection = 0;
-        if (app.commandSelection < 0) app.commandSelection = 0;
-
-        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || (ImGui::IsKeyPressed(ImGuiKey_N) && ImGui::GetIO().KeyCtrl)
-            || (ImGui::IsKeyPressed(ImGuiKey_J) && !ImGui::GetIO().WantTextInput)) app.commandSelection++;
-        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) || (ImGui::IsKeyPressed(ImGuiKey_P) && ImGui::GetIO().KeyCtrl)
-            || (ImGui::IsKeyPressed(ImGuiKey_K) && !ImGui::GetIO().WantTextInput)) app.commandSelection--;
-        int total = (int)matches.size() + (showQuit ? 1 : 0);
+        bool navigateDown = ImGui::IsKeyPressed(ImGuiKey_DownArrow)
+            || (ImGui::IsKeyPressed(ImGuiKey_N) && ImGui::GetIO().KeyCtrl)
+            || (ImGui::IsKeyPressed(ImGuiKey_J) && !ImGui::GetIO().WantTextInput);
+        bool navigateUp = ImGui::IsKeyPressed(ImGuiKey_UpArrow)
+            || (ImGui::IsKeyPressed(ImGuiKey_P) && ImGui::GetIO().KeyCtrl)
+            || (ImGui::IsKeyPressed(ImGuiKey_K) && !ImGui::GetIO().WantTextInput);
+        int total = (int)matches.size();
         if (total > 0) {
+            if (navigateDown) {
+                if (!app.commandResultsSelected) {
+                    app.commandSelection = 0;
+                    app.commandResultsSelected = true;
+                    app.commandResultsFocusPending = true;
+                } else {
+                    app.commandSelection++;
+                }
+            }
+            if (navigateUp) {
+                if (!app.commandResultsSelected) {
+                    app.commandSelection = total - 1;
+                    app.commandResultsSelected = true;
+                    app.commandResultsFocusPending = true;
+                } else {
+                    app.commandSelection--;
+                }
+            }
             if (app.commandSelection < 0) app.commandSelection = total - 1;
             if (app.commandSelection >= total) app.commandSelection = 0;
+        } else {
+            app.commandResultsSelected = false;
+            app.commandResultsFocusPending = false;
+            app.commandSelection = 0;
         }
 
         ImGui::Separator();
         ImGui::BeginChild("##cmdlist", ImVec2(0, 260), false);
         int idxShown = 0;
+        bool commandExecuted = false;
+        std::string previousGroup;
         for (int mi = 0; mi < (int)matches.size(); ++mi) {
             int ci = matches[mi];
-            bool selected = (idxShown == app.commandSelection);
-            std::string label = commands[ci].name + "##cmd" + std::to_string(ci);
+            const PaletteEntry& entry = commands[ci];
+            const CommandItem& command = entry.command;
+            if (entry.group != previousGroup) {
+                if (!previousGroup.empty()) ImGui::Spacing();
+                ImGui::TextDisabled("%s", entry.group.c_str());
+                previousGroup = entry.group;
+            }
+            bool selected = app.commandResultsSelected && idxShown == app.commandSelection;
+            std::string label = command.name + "##cmd" + std::to_string(ci);
             if (ImGui::Selectable(label.c_str(), selected)) {
-                app.palettePayload = commands[ci].payload;
-                commands[ci].action(app);
+                commandExecuted = true;
+                app.commandSelection = idxShown;
+                app.commandResultsSelected = true;
+                app.commandResultsFocusPending = false;
+                app.palettePayload = command.payload;
+                if (entry.requestsQuit) requestQuit = true;
+                else if (command.action) command.action(app);
                 app.showCommandPalette = false;
                 app.commandQuery[0] = '\0';
                 app.commandSelection = 0;
+                app.commandResultsSelected = false;
                 ImGui::CloseCurrentPopup();
             }
             if (selected) ImGui::SetItemDefaultFocus();
-            ImGui::SameLine(300);
-            ImGui::TextDisabled("%s", commands[ci].hint.c_str());
-            idxShown++;
-        }
-        if (showQuit) {
-            bool selected = (idxShown == app.commandSelection);
-            if (ImGui::Selectable("Quit##cmdquit", selected)) {
-                requestQuit = true;
-                app.showCommandPalette = false;
-                ImGui::CloseCurrentPopup();
+            if (app.commandResultsFocusPending && selected) {
+                ImGui::SetFocusID(GImGui->LastItemData.ID, GImGui->CurrentWindow);
+                app.commandResultsFocusPending = false;
             }
-            if (selected) ImGui::SetItemDefaultFocus();
             ImGui::SameLine(300);
-            ImGui::TextDisabled("Exit the application");
+            ImGui::TextDisabled("%s", command.hint.c_str());
             idxShown++;
         }
         if (idxShown == 0) {
@@ -4272,25 +4647,29 @@ static void DrawCommandPalette(AppState& app, bool& requestQuit) {
         }
         ImGui::EndChild();
 
-        if (submitted && total > 0) {
+        if (submitted && total > 0 && !commandExecuted) {
             if (app.commandSelection < (int)matches.size()) {
                 int ci = matches[app.commandSelection];
-                app.palettePayload = commands[ci].payload;
-                commands[ci].action(app);
-            } else {
-                requestQuit = true;
+                const PaletteEntry& entry = commands[ci];
+                app.palettePayload = entry.command.payload;
+                if (entry.requestsQuit) requestQuit = true;
+                else if (entry.command.action) entry.command.action(app);
             }
             app.showCommandPalette = false;
             app.commandQuery[0] = '\0';
             app.commandSelection = 0;
+            app.commandResultsSelected = false;
+            app.commandResultsFocusPending = false;
             ImGui::CloseCurrentPopup();
         }
 
-        ImGui::TextDisabled("Up/Down navigate, Enter run, Esc close. Context: %s", app.focusedPanel.empty() ? "none" : app.focusedPanel.c_str());
+        ImGui::TextDisabled("Down focuses the first result; Up/Down navigate, Enter runs, Esc closes. Context: %s", app.focusedPanel.empty() ? "none" : app.focusedPanel.c_str());
         ImGui::EndPopup();
     } else {
         app.commandQuery[0] = '\0';
         app.commandSelection = 0;
+        app.commandResultsSelected = false;
+        app.commandResultsFocusPending = false;
     }
 }
 
@@ -4496,6 +4875,7 @@ static void DrawJournalWindow(AppState& app) {
         float calW = std::clamp(app.journalCalWidth, minCalW, maxCalW);
         float panelH = ImGui::GetContentRegionAvail().y;
 
+        FocusPaletteSectionChild(app, "Journal/Calendar");
         ImGui::BeginChild("##calpane", ImVec2(calW, panelH), true);
         // Month navigation
         if (ImGui::Button("<##prevMonth")) ShiftJournalMonth(app, -1);
@@ -4594,6 +4974,7 @@ static void DrawJournalWindow(AppState& app) {
         ImGui::SameLine(0.0f, 0.0f);
 
         // Day detail
+        FocusPaletteSectionChild(app, "Journal/Day details");
         ImGui::BeginChild("##daydetail", ImVec2(0, 0), true);
         std::string selectedDate = DateKey(app.journalYear, app.journalMonth, app.journalSelectedDay);
         ImGui::Text("Date: %s", selectedDate.c_str());
@@ -4642,6 +5023,7 @@ static void DrawJournalWindow(AppState& app) {
             if (filterEnter) app.journalFocusWorn = true;
 
             if (app.journalFocusWorn) { ImGui::SetNextWindowFocus(); app.journalFocusWorn = false; }
+            FocusPaletteSectionChild(app, "Journal/Worn watches");
             ImGui::BeginChild("##wornlist", ImVec2(0, 180), true);
             bool wornFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput;
             bool wornNav = false;
@@ -4799,6 +5181,7 @@ static void DrawTrendsMostWorn(AppState& app, int year) {
                         totalDays, (int)order.size(), allowedCount - (int)order.size());
     ImGui::Separator();
 
+    FocusPaletteSectionChild(app, "CollectionTrends/Charts");
     ImGui::BeginChild("##trendsbars", ImVec2(-330, 0), true);
     ImGui::TextUnformatted("Most Worn Watches");
     ImGui::Separator();
@@ -4838,6 +5221,7 @@ static void DrawTrendsMostWorn(AppState& app, int year) {
     }
     ImGui::EndChild();
     ImGui::SameLine();
+    FocusPaletteSectionChild(app, "CollectionTrends/Charts");
     ImGui::BeginChild("##trendsmonthly", ImVec2(0, 0), true);
     ImGui::TextUnformatted("Wear Days by Month");
     ImGui::Separator();
@@ -4976,6 +5360,7 @@ static void DrawTrendsCaseSize(AppState& app, int year) {
     ImGui::TextDisabled("Collection size distribution + wear preference by case size (%d)", year);
     ImGui::Separator();
 
+    FocusPaletteSectionChild(app, "CollectionTrends/Charts");
     ImGui::BeginChild("##casesizeleft", ImVec2(-330, 0), true);
     ImGui::TextUnformatted("Case Size in Collection");
     ImGui::Separator();
@@ -5039,6 +5424,7 @@ static void DrawTrendsCaseSize(AppState& app, int year) {
     ImGui::EndChild();
 
     ImGui::SameLine();
+    FocusPaletteSectionChild(app, "CollectionTrends/Charts");
     ImGui::BeginChild("##casesizeright", ImVec2(0, 0), true);
     ImGui::TextUnformatted("Size vs. Wear (Collection)");
     ImGui::Separator();
@@ -5168,6 +5554,7 @@ static void DrawTrendsStyle(AppState& app, int year) {
     ImGui::TextDisabled("Style distribution and wear preference by style (%d)", year);
     ImGui::Separator();
 
+    FocusPaletteSectionChild(app, "CollectionTrends/Charts");
     ImGui::BeginChild("##styleleft", ImVec2(-330, 0), true);
     ImGui::TextUnformatted("Style in Collection");
     ImGui::Separator();
@@ -5206,6 +5593,7 @@ static void DrawTrendsStyle(AppState& app, int year) {
     }
     ImGui::EndChild();
     ImGui::SameLine();
+    FocusPaletteSectionChild(app, "CollectionTrends/Charts");
     ImGui::BeginChild("##styleright", ImVec2(0, 0), true);
     ImGui::TextUnformatted("Wear Days by Style");
     ImGui::Separator();
@@ -5425,6 +5813,7 @@ static void DrawCollectionValueWindow(AppState& app) {
             ImGui::TextDisabled("Highest in selection: %s (%.2f)", WatchLabel(app.watches[maxIndex]).c_str(), maxPrice);
         ImGui::Separator();
 
+        FocusPaletteSectionChild(app, "CollectionValue/Table");
         ImGui::BeginChild("##valuetable", ImVec2(-340, 0), true);
         if (rows.empty()) {
             ImGui::TextDisabled("No watches match the current filters.");
@@ -5480,6 +5869,7 @@ static void DrawCollectionValueWindow(AppState& app) {
         ImGui::EndChild();
 
         ImGui::SameLine();
+        FocusPaletteSectionChild(app, "CollectionValue/Brands");
         ImGui::BeginChild("##valuebrands", ImVec2(0, 0), true);
         ImGui::TextUnformatted("Value by Brand");
         ImGui::Separator();
@@ -5631,6 +6021,7 @@ int main() {
         std::error_code ec;
         fs::create_directories(app.imagesDir, ec);
     }
+    LoadCommandPaletteConfig(app.dataDir, app.exeDir);
     LoadThemes(app);
     LoadCollection(app);
 
@@ -5672,6 +6063,8 @@ int main() {
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Slash, false)) {
             app.showCommandPalette = true;
             app.commandSelection = 0;
+            app.commandResultsSelected = false;
+            app.commandResultsFocusPending = false;
             app.commandQuery[0] = '\0';
         }
         if (!io.WantTextInput && !io.KeyCtrl && !io.KeyAlt && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Slash, false)) {

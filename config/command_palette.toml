@@ -1,0 +1,146 @@
+# Command palette contents. Edit the command IDs and restart WatchTome to apply.
+# Labels, hints, and behavior are registered in the C++ command catalog.
+
+[palette]
+windows = [
+  "window.collection",
+  "window.watch_form",
+  "window.journal",
+  "window.watch_database",
+  "window.calibre_database",
+  "window.calibre_form",
+  "window.collection_trends",
+  "window.collection_value",
+  "window.market_trends",
+  "window.movement_health",
+  "window.themes",
+  "window.keybindings",
+]
+
+[window.Collection]
+sections = [
+  "collection.filter",
+  "collection.watches",
+  "collection.details",
+]
+actions = [
+  "watch.edit",
+  "watch.delete",
+]
+
+[window.AddWatch]
+sections = []
+actions = [
+  "watch_form.save",
+  "watch_form.browse_image",
+  "watch_form.pick_calibre",
+]
+
+[window.Journal]
+sections = [
+  "journal.calendar",
+  "journal.day_details",
+  "journal.worn_filter",
+  "journal.worn_watches",
+  "journal.notes",
+]
+actions = [
+  "journal.previous_month",
+  "journal.next_month",
+  "journal.today",
+]
+
+[window.WatchDatabase]
+sections = [
+  "watch_database.filter",
+  "watch_database.table",
+]
+actions = []
+
+[window.CalibreDatabase]
+sections = [
+  "calibre_database.filter",
+  "calibre_database.details",
+]
+actions = [
+  "calibre_database.edit",
+  "calibre_database.delete",
+  "calibre_database.previous",
+  "calibre_database.next",
+  "calibre_database.new_watch",
+]
+
+[window.CalibreForm]
+sections = []
+actions = [
+  "calibre_form.save",
+  "calibre_form.cancel",
+  "calibre_form.browse_image",
+]
+
+[window.CollectionTrends]
+sections = [
+  "collection_trends.charts",
+]
+actions = []
+
+[window.CollectionValue]
+sections = [
+  "collection_value.table",
+  "collection_value.brands",
+]
+actions = []
+
+[window.MarketTrends]
+sections = [
+  "market_trends.graph",
+  "market_trends.entries",
+]
+actions = [
+  "market_trends.add_price",
+  "market_trends.submit_price",
+  "market_trends.cancel_price",
+  "market_trends.edit_price",
+  "market_trends.delete_price",
+  "market_trends.previous_watch",
+  "market_trends.next_watch",
+  "market_trends.previous_price",
+  "market_trends.next_price",
+  "market_trends.form_previous_watch",
+  "market_trends.form_next_watch",
+]
+
+[window.MovementHealth]
+sections = [
+  "movement_health.graph",
+  "movement_health.readings",
+]
+actions = [
+  "movement_health.add_reading",
+  "movement_health.submit_reading",
+  "movement_health.cancel_reading",
+  "movement_health.edit_reading",
+  "movement_health.delete_reading",
+  "movement_health.previous_watch",
+  "movement_health.next_watch",
+  "movement_health.previous_reading",
+  "movement_health.next_reading",
+  "movement_health.form_previous_watch",
+  "movement_health.form_next_watch",
+]
+
+[window.Themes]
+sections = [
+  "themes.list",
+]
+actions = []
+
+[window.Keybindings]
+sections = []
+actions = []
+
+[global]
+actions = [
+  "collection.save",
+  "palette.quit",
+]

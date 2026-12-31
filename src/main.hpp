@@ -170,6 +170,9 @@ struct AppState {
     // command palette
     char commandQuery[128] = {};
     int commandSelection = 0;
+    bool commandResultsSelected = false;
+    bool commandResultsFocusPending = false;
+    std::string commandFocusSection;
 
     // file dialog
     bool showFileDialog = false;
