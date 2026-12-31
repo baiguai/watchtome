@@ -182,6 +182,39 @@ static unsigned int CreateTextureFromMemory(const unsigned char* data, int len, 
     return (unsigned int)tex;
 }
 
+static void FreeWatchImagePreview(AppState& app) {
+    if (app.fImagePreviewTexture) {
+        GLuint texture = (GLuint)app.fImagePreviewTexture;
+        glDeleteTextures(1, &texture);
+        app.fImagePreviewTexture = 0;
+    }
+    app.fImagePreviewWidth = 0;
+    app.fImagePreviewHeight = 0;
+    app.fImagePreviewSource.clear();
+    app.fImagePreviewFailed = false;
+}
+
+static void UpdateWatchImagePreview(AppState& app) {
+    fs::path source;
+    if (!app.fImagePath.empty()) source = app.fImagePath;
+    else if (!app.fExistingImage.empty()) source = app.dataDir / app.fExistingImage;
+    std::string sourceKey = source.empty() ? std::string() : source.lexically_normal().string();
+    if (sourceKey == app.fImagePreviewSource) return;
+
+    FreeWatchImagePreview(app);
+    app.fImagePreviewSource = sourceKey;
+    if (sourceKey.empty()) return;
+
+    std::vector<unsigned char> bytes = ReadFileBytes(source);
+    if (bytes.empty()) {
+        app.fImagePreviewFailed = true;
+        return;
+    }
+    app.fImagePreviewTexture = CreateTextureFromMemory(bytes.data(), (int)bytes.size(),
+        app.fImagePreviewWidth, app.fImagePreviewHeight);
+    app.fImagePreviewFailed = (app.fImagePreviewTexture == 0);
+}
+
 static void FreeTexture(Watch& w) {
     if (w.texture) {
         GLuint t = (GLuint)w.texture;
@@ -828,6 +861,7 @@ static void ClearForm(AppState& app) {
     memset(app.fImagePathBuf, 0, sizeof(app.fImagePathBuf));
     app.fImagePath.clear();
     app.fExistingImage.clear();
+    FreeWatchImagePreview(app);
     app.editing = false;
     app.editingIndex = -1;
 }
@@ -3021,6 +3055,15 @@ static void DrawAddWatchWindow(AppState& app) {
 
         if (!app.fImagePath.empty()) {
             ImGui::TextWrapped("Selected: %s", app.fImagePath.c_str());
+        }
+        UpdateWatchImagePreview(app);
+        if (app.fImagePreviewTexture && app.fImagePreviewWidth > 0 && app.fImagePreviewHeight > 0) {
+            ImGui::TextUnformatted("Preview");
+            float scale = std::min(180.0f / (float)app.fImagePreviewWidth, 140.0f / (float)app.fImagePreviewHeight);
+            ImVec2 previewSize((float)app.fImagePreviewWidth * scale, (float)app.fImagePreviewHeight * scale);
+            ImGui::Image((ImTextureID)(intptr_t)app.fImagePreviewTexture, previewSize);
+        } else if (app.fImagePreviewFailed) {
+            ImGui::TextDisabled("Image preview unavailable (file unreadable or unsupported format).");
         }
 
         ImGui::Separator();
@@ -6162,6 +6205,7 @@ int main() {
 
     SaveCollection(app);
     ImGui::SaveIniSettingsToDisk(io.IniFilename);
+    FreeWatchImagePreview(app);
     for (auto& w : app.watches) FreeTexture(w);
     for (auto& c : app.calibres) FreeTexture(c);
 

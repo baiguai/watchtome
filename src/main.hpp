@@ -161,9 +161,14 @@ struct AppState {
     char fServiceDate[32] = {};
     char fBatteryDate[32] = {};
     char fNotes[1024] = {};
-    std::string fImagePath; // absolute path picked
+    std::string fImagePath; // path picked for the current form
     char fImagePathBuf[1024] = {};
     std::string fExistingImage; // existing relative path when editing
+    unsigned int fImagePreviewTexture = 0;
+    int fImagePreviewWidth = 0;
+    int fImagePreviewHeight = 0;
+    std::string fImagePreviewSource;
+    bool fImagePreviewFailed = false;
     std::string statusMessage;
     float statusTime = 0.0f;
 
