@@ -34,6 +34,7 @@ struct Watch {
     std::string model;
     std::string reference;
     double paidPrice = 0.0;
+    bool wishlist = false;
     std::string purchaseDate;
     double resalePrice = 0.0;
     std::string style;
@@ -156,6 +157,7 @@ struct AppState {
     float collectionWatchesWidth = 280.0f;
     char collectionFilter[128] = {};
     bool collectionFocusFilter = false;
+    bool collectionShowWishlist = false;
 
     bool showCollection = true;
     bool showAddWatch = false;
@@ -183,6 +185,7 @@ struct AppState {
     char fModel[128] = {};
     char fReference[128] = {};
     char fPaidPrice[32] = {};
+    bool fWishlist = false;
     char fPurchaseDate[32] = {};
     char fResalePrice[32] = {};
     char fStyle[128] = {};
@@ -281,6 +284,7 @@ struct AppState {
     // watch database
     char databaseFilter[128] = {};
     bool databaseFocusFilter = false;
+    bool databaseShowWishlist = false;
 
     // trends
     int trendView = 0; // 0=most worn, 1=case size, 2=style
