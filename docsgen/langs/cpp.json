@@ -33,6 +33,11 @@
     "ctor_token": "!_ctor",
     "method_regex": "^[ \\t]*!_method[ \\t]*$",
     "ctor_regex": "^[ \\t]*!_ctor[ \\t]*$",
+    "_shorthands_comment": "Block-doc shorthands: /*!m <body> behaves like /*! <body> followed by a blank line and the mapped marker.",
+    "shorthands": {
+      "m": "!_method",
+      "c": "!_ctor"
+    },
     "param_open": "(",
     "param_close": ")",
     "terminators": ["{", ";"],
