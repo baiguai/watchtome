@@ -1511,6 +1511,17 @@ static void SetMovementWatch(AppState& app, const std::string& watchId) {
     }
 }
 
+static void SyncMovementHealthWatchToCollectionSelection(AppState& app) {
+    if (!app.showMovementHealth || app.selectedIndex < 0 || app.selectedIndex >= (int)app.watches.size()) return;
+    const Watch& selectedWatch = app.watches[app.selectedIndex];
+    if (!IsMovementHealthWatch(selectedWatch)) return;
+    bool hasMovementHealthData = std::any_of(app.readings.begin(), app.readings.end(), [&](const MovementReading& reading) {
+        return reading.watchId == selectedWatch.id;
+    });
+    if (hasMovementHealthData && app.movementWatchId != selectedWatch.id)
+        SetMovementWatch(app, selectedWatch.id);
+}
+
 static void ShiftMovementWatch(AppState& app, int delta) {
     std::vector<int> eligible = MovementHealthWatchIndices(app);
     if (eligible.empty()) return;
@@ -3737,6 +3748,7 @@ static bool DbRowMatches(const Watch& w, const std::string& q);
 
 static void DrawCollectionWindow(AppState& app) {
     if (!app.showCollection) return;
+    const int selectedIndexBeforeDraw = app.selectedIndex;
     ImGui::SetNextWindowSize(ImVec2(900, 600), ImGuiCond_FirstUseEver);
     ApplyPendingFocus(app, "Collection");
     if (ImGui::Begin("Collection", &app.showCollection)) {
@@ -3949,6 +3961,8 @@ static void DrawCollectionWindow(AppState& app) {
         ImGui::EndChild();
     }
     ImGui::End();
+    if (app.selectedIndex != selectedIndexBeforeDraw)
+        SyncMovementHealthWatchToCollectionSelection(app);
 }
 
 static void DbTextCell(AppState& app, const char* id, std::string& field) {
