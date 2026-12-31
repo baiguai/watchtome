@@ -16,23 +16,44 @@
 #include <unistd.h>
 #endif
 
+//!_coderoot=/Source Code
+
+//!_structure=/Project Structure=../
+
+
+/*!m
+    Trim
+*/
 static std::string Trim(const std::string& s) {
     size_t a = s.find_first_not_of(" \t\r\n");
     size_t b = s.find_last_not_of(" \t\r\n");
     if (a == std::string::npos) return "";
     return s.substr(a, b - a + 1);
 }
+//!
 
+/*!m
+    To Lower
+*/
 static std::string ToLower(std::string s) {
     for (auto& c : s) c = (char)std::tolower((unsigned char)c);
     return s;
 }
+//!
 
+/*!m
+    Contains CI
+*/
 static bool ContainsCI(const std::string& hay, const std::string& needle) {
     if (needle.empty()) return true;
     return ToLower(hay).find(ToLower(needle)) != std::string::npos;
 }
+//!
 
+/*!
+    Theme Def Struct
+*/
+//>>
 struct ThemeDef {
     std::string name;
     bool light;
@@ -44,7 +65,13 @@ struct ThemeDef {
     ImVec4 border;
     float rounding;
 };
+//<<
+//!
 
+/*!
+    K Themes Variable
+*/
+//>>
 static std::vector<ThemeDef> kThemes = {
     { "Charcoal",       false, ImVec4(0.08f,0.08f,0.08f,1), ImVec4(0.10f,0.10f,0.10f,1), ImVec4(0.16f,0.16f,0.16f,1), ImVec4(0.55f,0.55f,0.55f,1), ImVec4(0.95f,0.95f,0.95f,1), ImVec4(0.35f,0.35f,0.35f,1), 4.0f },
     { "Terminal",       false, ImVec4(0.00f,0.00f,0.00f,1), ImVec4(0.03f,0.03f,0.03f,1), ImVec4(0.08f,0.08f,0.08f,1), ImVec4(0.50f,0.50f,0.50f,1), ImVec4(1.00f,1.00f,1.00f,1), ImVec4(0.45f,0.45f,0.45f,1), 0.0f },
@@ -60,22 +87,43 @@ static std::vector<ThemeDef> kThemes = {
     { "Porcelain",      true,  ImVec4(0.94f,0.95f,0.97f,1), ImVec4(0.98f,0.98f,0.99f,1), ImVec4(0.86f,0.89f,0.93f,1), ImVec4(0.22f,0.42f,0.76f,1), ImVec4(0.10f,0.13f,0.18f,1), ImVec4(0.58f,0.63f,0.70f,1), 3.0f },
     { "Ivory Sage",     true,  ImVec4(0.93f,0.96f,0.92f,1), ImVec4(0.97f,0.98f,0.96f,1), ImVec4(0.85f,0.90f,0.84f,1), ImVec4(0.26f,0.50f,0.34f,1), ImVec4(0.12f,0.17f,0.13f,1), ImVec4(0.55f,0.63f,0.56f,1), 4.0f },
 };
+//<<
+//!
 
+/*!
+    Variables
+
+    ----
+*/
+//>>
 static int ThemeCount() { return (int)kThemes.size(); }
 
 static const char* kMovementTypes[] = { "Quartz", "Mechanical", "Automatic", "Solar", "Other - Battery" };
 static const int kMovementTypeCount = (int)(sizeof(kMovementTypes) / sizeof(kMovementTypes[0]));
+//<<
+//!
 
+/*!m
+    Is Valid Movement Type
+*/
 static bool IsValidMovementType(const std::string& s) {
     for (int i = 0; i < kMovementTypeCount; ++i)
         if (kMovementTypes[i] == s) return true;
     return false;
 }
+//!
 
+/*!m
+    Is Battery Movement Type
+*/
 static bool IsBatteryMovementType(const std::string& s) {
     return s == "Quartz" || s == "Other - Battery";
 }
+//!
 
+/*!m
+    Normalize Movement Type
+*/
 static std::string NormalizeMovementType(const std::string& s) {
     if (IsValidMovementType(s)) return s;
     std::string low = ToLower(s);
@@ -86,12 +134,23 @@ static std::string NormalizeMovementType(const std::string& s) {
     if (ContainsCI(low, "mechanical") || ContainsCI(low, "manual") || ContainsCI(low, "hand-wind")) return "Mechanical";
     return "";
 }
+//!
 
+/*!m
+    Make ID
+*/
 static std::string MakeId() {
     auto now = std::chrono::system_clock::now().time_since_epoch().count();
     return std::to_string((long long)now);
 }
+//!
 
+/*!m
+    Get Exe Dir
+
+    ----
+*/
+//>>
 static fs::path GetExeDir() {
 #ifdef _WIN32
     char buf[MAX_PATH];
@@ -108,12 +167,25 @@ static fs::path GetExeDir() {
     return fs::current_path();
 #endif
 }
+//<<
+//!
 
+/*!
+    K Base 64 Chars
+
+    ----
+*/
+//>>
 static const std::string kBase64Chars =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     "abcdefghijklmnopqrstuvwxyz"
     "0123456789+/";
+//<<
+//!
 
+/*!m
+    Base 64 Encode
+*/
 static std::string Base64Encode(const std::vector<unsigned char>& data) {
     std::string out;
     int val = 0;
@@ -130,7 +202,11 @@ static std::string Base64Encode(const std::vector<unsigned char>& data) {
     while (out.size() % 4) out.push_back('=');
     return out;
 }
+//!
 
+/*!m
+    Base 64 Decode
+*/
 static std::vector<unsigned char> Base64Decode(const std::string& in) {
     std::vector<int> T(256, -1);
     for (int i = 0; i < 64; i++) T[(unsigned char)kBase64Chars[i]] = i;
@@ -152,20 +228,32 @@ static std::vector<unsigned char> Base64Decode(const std::string& in) {
     }
     return out;
 }
+//!
 
+/*!m
+    Read File Bytes
+*/
 static std::vector<unsigned char> ReadFileBytes(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
     if (!f) return {};
     return std::vector<unsigned char>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 }
+//!
 
+/*!m
+    Write File Bytes
+*/
 static bool WriteFileBytes(const fs::path& p, const std::vector<unsigned char>& data) {
     std::ofstream f(p, std::ios::binary);
     if (!f) return false;
     if (!data.empty()) f.write((const char*)data.data(), (std::streamsize)data.size());
     return (bool)f;
 }
+//!
 
+/*!m
+    Create Texture From Memory
+*/
 static unsigned int CreateTextureFromMemory(const unsigned char* data, int len, int& outW, int& outH) {
     int w=0,h=0,n=0;
     unsigned char* pixels = stbi_load_from_memory(data, len, &w, &h, &n, 4);
@@ -181,7 +269,11 @@ static unsigned int CreateTextureFromMemory(const unsigned char* data, int len, 
     outW = w; outH = h;
     return (unsigned int)tex;
 }
+//!
 
+/*!m
+    Free Watch Image Preview
+*/
 static void FreeWatchImagePreview(AppState& app) {
     if (app.fImagePreviewTexture) {
         GLuint texture = (GLuint)app.fImagePreviewTexture;
@@ -193,7 +285,11 @@ static void FreeWatchImagePreview(AppState& app) {
     app.fImagePreviewSource.clear();
     app.fImagePreviewFailed = false;
 }
+//!
 
+/*!m
+    Update Watch Image Preview
+*/
 static void UpdateWatchImagePreview(AppState& app) {
     fs::path source;
     if (!app.fImagePath.empty()) source = app.fImagePath;
@@ -214,7 +310,11 @@ static void UpdateWatchImagePreview(AppState& app) {
         app.fImagePreviewWidth, app.fImagePreviewHeight);
     app.fImagePreviewFailed = (app.fImagePreviewTexture == 0);
 }
+//!
 
+/*!m
+    Free Texture Watch
+*/
 static void FreeTexture(Watch& w) {
     if (w.texture) {
         GLuint t = (GLuint)w.texture;
@@ -222,7 +322,11 @@ static void FreeTexture(Watch& w) {
         w.texture = 0;
     }
 }
+//!
 
+/*!m
+    Load Watch Texture
+*/
 static void LoadWatchTexture(Watch& w, const fs::path& dataDir) {
     FreeTexture(w);
     w.imageWidth = 0; w.imageHeight = 0;
@@ -232,7 +336,11 @@ static void LoadWatchTexture(Watch& w, const fs::path& dataDir) {
     if (bytes.empty()) return;
     w.texture = CreateTextureFromMemory(bytes.data(), (int)bytes.size(), w.imageWidth, w.imageHeight);
 }
+//!
 
+/*!m
+    Free Texture Calibre
+*/
 static void FreeTexture(Calibre& c) {
     if (c.texture) {
         GLuint t = (GLuint)c.texture;
@@ -240,7 +348,11 @@ static void FreeTexture(Calibre& c) {
         c.texture = 0;
     }
 }
+//!
 
+/*!m
+    Load Calibre Texture
+*/
 static void LoadCalibreTexture(Calibre& c, const fs::path& dataDir) {
     FreeTexture(c);
     c.imageWidth = 0; c.imageHeight = 0;
@@ -250,7 +362,11 @@ static void LoadCalibreTexture(Calibre& c, const fs::path& dataDir) {
     if (bytes.empty()) return;
     c.texture = CreateTextureFromMemory(bytes.data(), (int)bytes.size(), c.imageWidth, c.imageHeight);
 }
+//!
 
+/*!m
+    Escape Field
+*/
 static std::string EscapeField(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -262,7 +378,11 @@ static std::string EscapeField(const std::string& s) {
     }
     return out;
 }
+//!
 
+/*!m
+    Unescape Field
+*/
 static std::string UnescapeField(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -277,14 +397,23 @@ static std::string UnescapeField(const std::string& s) {
     }
     return out;
 }
+//!
 
+/*!m
+    Set Status
+*/
 static void SetStatus(AppState& app, const std::string& msg);
+//!
 
+/*!m
+    Theme Color String
+*/
 static std::string ThemeColorString(const ImVec4& c) {
     char buf[96];
     snprintf(buf, sizeof(buf), "%.6f,%.6f,%.6f,%.6f", c.x, c.y, c.z, c.w);
     return buf;
 }
+//!
 
 static bool ParseThemeColor(const std::string& value, ImVec4& color) {
     float r, g, b, a;

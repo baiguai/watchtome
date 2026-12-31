@@ -24,6 +24,10 @@
 
 namespace fs = std::filesystem;
 
+/*!
+    Watch Struct
+*/
+//>>
 struct Watch {
     std::string id;
     std::string brand;
@@ -50,13 +54,25 @@ struct Watch {
     int imageWidth = 0;
     int imageHeight = 0;
 };
+//<<
+//!
 
+/*!
+    Journal Entry Struct
+*/
+//>>
 struct JournalEntry {
     std::string date; // YYYY-MM-DD
     std::vector<std::string> watchIds;
     std::string notes;
 };
+//<<
+//!
 
+/*!
+    Movement Reading Struct
+*/
+//>>
 struct MovementReading {
     std::string id;
     std::string watchId;
@@ -65,7 +81,13 @@ struct MovementReading {
     double beatError = 0.0;  // milliseconds
     double amplitude = 0.0;  // degrees
 };
+//<<
+//!
 
+/*!
+    Price Entry Struct
+*/
+//>>
 struct PriceEntry {
     std::string id;
     std::string watchId;
@@ -73,7 +95,13 @@ struct PriceEntry {
     double price = 0.0;
     std::string source;
 };
+//<<
+//!
 
+/*!
+    Calibre Struct
+*/
+//>>
 struct Calibre {
     std::string id;
     std::string name;          // caliber designation, e.g. "NH35A", "Cal. 3135", "ETA 2824-2"
@@ -102,7 +130,13 @@ struct Calibre {
     int imageWidth = 0;
     int imageHeight = 0;
 };
+//<<
+//!
 
+/*!
+    App State Struct
+*/
+//>>
 struct AppState {
     fs::path exeDir;
     fs::path dataDir;
@@ -296,5 +330,7 @@ struct AppState {
     bool calibreFocusName = false;
     bool calibrePickerFocusFilter = false;
 };
+//<<
+//!
 
 #endif

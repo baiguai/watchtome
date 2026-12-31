@@ -29,6 +29,11 @@
     "ctor_token": "@_ctor",
     "method_regex": "^[ \\t]*@_method[ \\t]*$",
     "ctor_regex": "^[ \\t]*@_ctor[ \\t]*$",
+    "line_shorthand_prefix": "@",
+    "shorthands": {
+      "m": "@_method",
+      "c": "@_ctor"
+    },
     "_call_regexes_comment": "Call-site templates; {name} is replaced with the escaped definition name.",
     "call_regexes": {
       "any": ["(?<![A-Za-z0-9_]){name}\\s*\\("]

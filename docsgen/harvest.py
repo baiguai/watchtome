@@ -59,6 +59,12 @@ Comment grammar (all harvested from files under src/):
                            a constructor definition; also lists the initializer
                            members (and qualifiers such as explicit/noexcept).
 
+    /*!m <body> */         Shorthand doc block.  Same as `/*! <body> */` with
+                           a blank line and `!_method` appended to the body,
+                           so the following definition is described without
+                           writing the marker line.
+    /*!c <body> */         Shorthand doc block for `!_ctor`.
+
     Calls are matched against the other !_method/!_ctor definitions using the
     per-language call_regexes in langs/*.json, and linked by the target node's
     title (e.g. [printMessage]_Print Message_).  A call with no documented
@@ -111,6 +117,8 @@ TEMPLATE = os.path.normpath(os.path.join(HERE, DEFAULT_TEMPLATE))
 OUTPUT = os.path.join(HERE, DEFAULT_OUTPUT, OUTPUT_FILENAME)
 SRC_ROOT = os.path.normpath(os.path.join(HERE, DEFAULT_SOURCE))
 TITLE = "Scribbolyth Developer Notes"
+HELP_TITLE = "DocsGen Cheatsheet"
+DEFAULT_HELP_OUTPUT = "."
 
 # Create/emit the source-code subtree nodes in alphabetical order (by title,
 # case-insensitive) instead of source order.  Custom nodes (//[...] and
@@ -167,6 +175,16 @@ class Language:
         self.callable_parser = call.get("parser", "c_like")
         self.method_token = call.get("method_token", "!_method")
         self.ctor_token = call.get("ctor_token", "!_ctor")
+        # Block-doc shorthand letters, e.g. {"m": "!_method"}: a comment that
+        # begins `/*!m ...` is treated as the remaining text followed by a
+        # blank line and the mapped marker.
+        self.shorthands = dict(call.get("shorthands", {}))
+        # Line-comment shorthand prefix, e.g. "@" makes `#@m title` behave like
+        # a doc region that auto-describes the following definition.  Defaults
+        # to the config prefix's first character when available.
+        self.line_shorthand_prefix = call.get(
+            "line_shorthand_prefix",
+            self.config_prefix[0] if self.config_prefix else "")
         self.method_mark_re = re.compile(
             call.get("method_regex",
                      r"^[ \t]*%s[ \t]*$" % re.escape(self.method_token)), re.M)
@@ -202,7 +220,8 @@ class Language:
                           if anchor.get("enabled") and anchor.get("regex") else None)
 
         self.config_re = re.compile(
-            "^" + re.escape(self.config_prefix) + r"\s*([A-Za-z0-9_]+)\s*=\s*(.*)$")
+            "^" + re.escape(self.config_prefix)
+            + r"\s*([A-Za-z0-9_]+)(?:\s*=\s*(.*))?$")
 
 
 def load_languages(lang_dir):
@@ -283,9 +302,9 @@ def param_parens(sig, lang):
 
 
 def extract_signature_python(src, pos, lang):
-    """Scan src[pos:] for the first 'def'/'class' line, skipping blank and
-    comment lines, and return (signature, True) up to the trailing ':'.
-    Used when callable.parser == 'python'."""
+    """Scan src[pos:] for the first 'def'/'class' line, skipping blank,
+    comment and decorator lines, and return (signature, True) up to the
+    trailing ':'.  Used when callable.parser == 'python'."""
     n = len(src)
     i = pos
     while i < n:
@@ -293,7 +312,7 @@ def extract_signature_python(src, pos, lang):
         if line_end == -1:
             line_end = n
         stripped = src[i:line_end].strip()
-        if not stripped or stripped.startswith("#"):
+        if not stripped or stripped.startswith("#") or stripped.startswith("@"):
             i = line_end + 1
             continue
         if not re.match(r"(async\s+def|def|class)\b", stripped):
@@ -419,6 +438,7 @@ def describe_signature_python(sig, lang):
     returns = ""
     if "->" in tail:
         returns = tail.split("->", 1)[1].strip()
+        tail = ""
     return name, returns, params, tail
 
 
@@ -619,6 +639,28 @@ def extract_definition(src, pos, lang):
     return None
 
 
+def expand_shorthand(body, lang):
+    """Expand a `/*!m ...` / `/*!c ...` doc-comment shorthand.
+
+    When the text just after the block doc marker starts with a configured
+    shorthand letter (and that letter is not the start of a word), drop the
+    letter and append a blank line plus the mapped marker.  The result then
+    flows through callable_description() exactly as if the marker had been
+    written on its own line at the end of the comment."""
+    doc = lang.block_markers.get("doc")
+    if not doc or not lang.shorthands or not body.startswith(doc):
+        return body
+    rest = body[len(doc):]
+    for letter, token in lang.shorthands.items():
+        if not rest.startswith(letter):
+            continue
+        after = rest[len(letter):]
+        if after and (after[0].isalnum() or after[0] == "_"):
+            continue
+        return doc + after.rstrip() + "\n\n" + token
+    return body
+
+
 def callable_description(src, code_pos, body, lang):
     """Replace a method/constructor marker line (see lang.method_mark_re /
     ctor_mark_re) in a comment body with a description of the
@@ -730,7 +772,8 @@ def scan_file(path, lang):
             if end == -1:
                 end = n
             body = src[i + len(lc):end]
-            if raw_open and body.strip() == raw_open:
+            stripped = body.strip()
+            if raw_open and stripped == raw_open:
                 # Capture raw source until a raw-close line (both markers
                 # sit on their own lines); the captured text lands in the
                 # current documentation node as a code snippet.
@@ -753,6 +796,61 @@ def scan_file(path, lang):
                     items.append(("code", "\n".join(seg), line, None))
                     i = n
                 continue
+            # Line shorthand: e.g. `#@m title` -> doc region whose body is the
+            # title plus the mapped callable marker (like /*!m for blocks).
+            # Following #| lines are absorbed as the body (until #~ / non-#|),
+            # giving Python the same <start>...body...#~ shape as block regions.
+            prefix = lang.line_shorthand_prefix
+            if prefix and lang.shorthands and stripped.startswith(prefix):
+                shorthand_hit = False
+                for letter, token in lang.shorthands.items():
+                    if not stripped.startswith(prefix + letter):
+                        continue
+                    after = stripped[len(prefix) + len(letter):]
+                    if after and not after[0].isspace():
+                        continue
+                    title = after.strip()
+                    body_parts = [title] if title else []
+                    j = end + 1
+                    line_end2 = end
+                    while j < n:
+                        lf = src.find("\n", j)
+                        if lf == -1:
+                            lf = n
+                        if not src.startswith(lc, j):
+                            break
+                        nxt = src[j + len(lc):lf].strip()
+                        close_m = lm.get("close")
+                        am = lm.get("append")
+                        if close_m and nxt == close_m:
+                            break
+                        if am and nxt.startswith(am):
+                            body_parts.append(nxt[len(am):])
+                            line += 1
+                            line_end2 = lf
+                            j = n if lf == n else lf + 1
+                            continue
+                        break
+                    body = "\n".join(body_parts)
+                    body = (body + "\n\n" + token) if body else token
+                    new_body, meta = callable_description(src, line_end2, body, lang)
+                    items.append(("line_doc", new_body, line, meta))
+                    shorthand_hit = True
+                    i = line_end2
+                    break
+                if shorthand_hit:
+                    continue
+
+            # A line comment that is itself a method/ctor marker (e.g. Python's
+            # `#@_method`) describes the definition that follows it.
+            if (lang.method_mark_re.search(stripped)
+                    or lang.ctor_mark_re.search(stripped)):
+                new_body, meta = callable_description(
+                    src, end, stripped, lang)
+                if meta is not None:
+                    items.append(("callable", new_body, line, meta))
+                    i = end
+                    continue
             items.append(("line", body, line, None))
             i = end
             continue
@@ -764,8 +862,9 @@ def scan_file(path, lang):
                 line += src.count("\n", i, n)
                 i = n
             else:
+                body = expand_shorthand(src[i + len(bo):end], lang)
                 body, meta = callable_description(
-                    src, end + len(bc), src[i + len(bo):end], lang)
+                    src, end + len(bc), body, lang)
                 items.append(("block", body, start_line, meta))
                 line += src.count("\n", i, end + len(bc))
                 i = end + len(bc)
@@ -813,22 +912,59 @@ def classify(items, lang):
         sub    {body}         sub-note of the innermost open region
         code   {body}         raw source snippet
         append {body}         appended to the current documentation node
+        callable {body}       standalone method/ctor marker describing the
+                                        definition that follows it
     Doc/sub/code/append nesting is resolved by the builder using a region
     stack.
     """
     actions = []
     lm = lang.line_markers
     bm = lang.block_markers
+    pending_folder = None
     for kind, body, line, meta in items:
+        # A folder/topic line comment (e.g. #[/Intro]) may be followed by
+        # append-marker line comments (#| ...) which become its body, until a
+        # close marker (#~) ends the topic.  This gives Python a line-comment
+        # equivalent of C++ block manual nodes: <start> ... #| body ... #~.
+        if pending_folder is not None:
+            attached = False
+            if kind == "line":
+                text = body.strip()
+                close = lm.get("close")
+                if close and text == close:
+                    pending_folder = None
+                    continue
+                am = lm.get("append")
+                if am and text.startswith(am):
+                    rest = text[len(am):]
+                    prev = pending_folder.get("body", "")
+                    pending_folder["body"] = (prev + "\n" + rest) if prev else rest
+                    attached = True
+            if attached:
+                continue
+            pending_folder = None
         if kind == "code":
             actions.append({"kind": "code", "body": body, "line": line})
+            continue
+        if kind == "callable":
+            action = {"kind": "callable", "body": body, "line": line}
+            if meta is not None:
+                action["callable"] = meta
+            actions.append(action)
+            continue
+        if kind == "line_doc":
+            action = {"kind": "doc", "body": body, "line": line}
+            if meta is not None:
+                action["callable"] = meta
+            actions.append(action)
             continue
         if kind == "line":
             text = body.strip()
             m = lang.config_re.match(text)
             if m:
                 actions.append({"kind": "config", "key": m.group(1),
-                                "value": m.group(2).strip(), "line": line})
+                                "value": (m.group(2) or "").strip(),
+                                "line": line})
                 continue
             close = lm.get("close")
             if close and text == close:
@@ -839,9 +975,11 @@ def classify(items, lang):
                 rest = body[len(folder):]
                 end = rest.find("]")
                 if end != -1:
-                    actions.append({"kind": "folder",
-                                    "path": rest[:end].strip(),
-                                    "line": line})
+                    act = {"kind": "folder",
+                           "path": rest[:end].strip(),
+                           "line": line}
+                    actions.append(act)
+                    pending_folder = act
                 continue
             if _emit_marked(actions, "doc", lm.get("doc"), text, line):
                 continue
@@ -1104,7 +1242,8 @@ def build_tree(file_actions, coderoot, anchor_rel=None, anchor_line=None,
         elif a["kind"] == "structure":
             node["content"] = a["body"]
         elif a["kind"] == "folder":
-            pass
+            if a.get("body"):
+                node["content"] = doc_text(a["body"])
 
     # Phase 0: custom nodes in the coderoot file written before the
     # coderoot config comment lead everything, so they sit in front of the
@@ -1122,9 +1261,8 @@ def build_tree(file_actions, coderoot, anchor_rel=None, anchor_line=None,
                     continue
                 apply_custom(a, file_parts)
 
-    # Phase 1: custom nodes defined before 'int main' (in the anchor file)
-    # lead the tree.  Custom nodes from other files are treated as leading
-    # too, so the coderoot section stays anchored to main.cpp's flow.
+    # Phase 1: custom nodes defined before the anchor (`int main`) in the
+    # anchor file lead the tree.
     for rel, actions in file_actions:
         file_parts = tuple(rel.split("/"))
         led_anchor = rel == anchor_rel and anchor_line is not None
@@ -1134,7 +1272,7 @@ def build_tree(file_actions, coderoot, anchor_rel=None, anchor_line=None,
                 continue
             if led_coderoot and a.get("line", 1) < coderoot_line:
                 continue
-            if led_anchor and a.get("line", 1) >= anchor_line:
+            if not led_anchor or a.get("line", 1) >= anchor_line:
                 continue
             apply_custom(a, file_parts)
 
@@ -1156,6 +1294,28 @@ def build_tree(file_actions, coderoot, anchor_rel=None, anchor_line=None,
                 current = stack[-1] if stack else last
                 if current is not None:
                     current["content"] = (current["content"] + "\n\n" if current["content"] else "") + body
+                continue
+            if a["kind"] == "callable":
+                # Standalone marker comment (e.g. Python's `#@_method`): build
+                # a doc node for the following definition and leave it open so
+                # adjacent append/code comments attach to it.
+                if not made_source_node:
+                    tree.ensure(coderoot_parts)
+                    made_source_node = True
+                ev += 1
+                parent = (stack[-1] if stack
+                          else tree.ensure(coderoot_parts + file_parts))
+                content = doc_text(a["body"])
+                info = a.get("callable") or {}
+                title = info.get("name") or first_line(content) or "(untitled)"
+                node = {"id": tree._node_id(rel + "#n" + str(ev)),
+                        "title": title,
+                        "content": content,
+                        "children": [],
+                        "expanded": False}
+                parent["children"].append(node)
+                last = node
+                stack.append(node)
                 continue
             if a["kind"] not in ("doc", "docseq", "docclose", "sub"):
                 continue
@@ -1184,7 +1344,7 @@ def build_tree(file_actions, coderoot, anchor_rel=None, anchor_line=None,
             if a["kind"] in ("doc", "docseq"):
                 stack.append(node)
 
-    # Phase 3: custom nodes defined after 'int main' trail the tree
+    # Phase 3: custom nodes defined after the anchor trail the anchor file.
     if anchor_rel is not None and anchor_line is not None:
         for rel, actions in file_actions:
             if rel != anchor_rel:
@@ -1195,6 +1355,21 @@ def build_tree(file_actions, coderoot, anchor_rel=None, anchor_line=None,
                 if a.get("line", 1) < anchor_line:
                     continue
                 apply_custom(a, tuple(rel.split("/")))
+
+    # Phase 4: remaining custom nodes (from non-anchor files) in the order
+    # they were encountered in the source.
+    for rel, actions in file_actions:
+        file_parts = tuple(rel.split("/"))
+        led_anchor = rel == anchor_rel and anchor_line is not None
+        led_coderoot = (rel == coderoot_rel and coderoot_line is not None)
+        for a in actions:
+            if a["kind"] not in CUSTOM_KINDS:
+                continue
+            if led_coderoot and a.get("line", 1) < coderoot_line:
+                continue
+            if led_anchor:
+                continue
+            apply_custom(a, file_parts)
 
     if ALPHABETICAL:
         source_root = tree.by_path.get(coderoot_parts)
@@ -1650,6 +1825,54 @@ def annotate_callers(file_actions, rel_langs):
 
 
 # ----------------------------------------------------------------------
+# Per-language help documents
+# ----------------------------------------------------------------------
+
+def _help_slug(lang):
+    """File stem of a language config, e.g. langs/cpp.json -> 'cpp'."""
+    return os.path.splitext(os.path.basename(lang.source))[0]
+
+
+def build_help_files(languages, template_html, out_dir):
+    """Write one help_<lang>.html per language config.
+
+    Each file is a full copy of `template_html` with its <title>, `fileName`
+    and `let treeData` replaced by a cheatsheet generated from that language's
+    delimiters and markers.  Returns [(path, lang_name, node_count), ...].
+    """
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import helpgen
+
+    os.makedirs(out_dir, exist_ok=True)
+    written = []
+    for lang in languages:
+        nodes = helpgen.build_help_tree(lang)
+        slug = _help_slug(lang)
+        out_path = os.path.join(out_dir, "help_%s.html" % slug)
+        payload = json.dumps(nodes, indent=2)
+        title = "%s - %s" % (HELP_TITLE, lang.name)
+        html = re.sub(r"<title>.*?</title>",
+                      lambda m: "<title>%s</title>" % title,
+                      template_html, count=1)
+        html = re.sub(r"let\s+treeData\s*=\s*\[[\s\S]*?\];",
+                      lambda m: "let treeData = " + payload + ";",
+                      html, count=1)
+        html = re.sub(r'let\s+fileName\s*=\s*"[^"]*";',
+                      'let fileName = "help_%s";' % slug, html, count=1)
+        previous = None
+        if os.path.isfile(out_path):
+            with open(out_path, "r", encoding="utf-8",
+                      errors="replace") as f:
+                previous = f.read()
+        html = preserve_user_state(html, previous)
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(html)
+        written.append((out_path, lang.name, count_nodes(nodes)))
+    return written
+
+
+# ----------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------
 
@@ -1691,6 +1914,8 @@ def main():
                         default=None, help="order nodes alphabetically (default)")
     parser.add_argument("--no-sort", dest="alphabetical", action="store_false",
                         help="keep nodes in source order")
+    parser.add_argument("--no-help", action="store_true",
+                        help="skip generating the per-language help_<lang>.html files")
     args = parser.parse_args()
     if args.alphabetical is not None:
         ALPHABETICAL = args.alphabetical
@@ -1701,6 +1926,8 @@ def main():
         resolve_path(HERE, settings.get("output", DEFAULT_OUTPUT)),
         settings.get("output_file", OUTPUT_FILENAME))
     TEMPLATE = resolve_path(HERE, settings.get("template", DEFAULT_TEMPLATE))
+    HELP_OUTPUT = resolve_path(
+        HERE, settings.get("help_output", DEFAULT_HELP_OUTPUT))
 
     if not os.path.isfile(TEMPLATE):
         print("! Error: template not found: %s" % TEMPLATE, file=sys.stderr)
@@ -1758,6 +1985,8 @@ def main():
     structure_walk = None
     if structure is not None:
         note_path, override = parse_structure_value(structure)
+        if not note_path:
+            note_path = "/Project Structure"
         parts = split_path(note_path)
         if parts:
             structure_note = note_path
@@ -1795,8 +2024,9 @@ def main():
             previous = f.read()
 
     with open(TEMPLATE, "r", encoding="utf-8") as f:
-        html = f.read()
+        template_html = f.read()
 
+    html = template_html
     html = re.sub(r"<title>.*?</title>", lambda m: "<title>%s</title>" % TITLE,
                   html, count=1)
     html = re.sub(r"let\s+treeData\s*=\s*\[[\s\S]*?\];",
@@ -1816,6 +2046,13 @@ def main():
         print("  structure:  %s <- %s" % (structure_note, structure_walk))
     print("  files:      %d" % len(src_files))
     print("  doc nodes:  %d" % count_nodes(nodes))
+
+    if not args.no_help:
+        for path, name, total in build_help_files(
+                languages, template_html, HELP_OUTPUT):
+            print("Generated: %s" % path)
+            print("  language:   %s" % name)
+            print("  doc nodes:  %d" % total)
     return 0
 
 
