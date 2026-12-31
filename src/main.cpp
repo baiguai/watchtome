@@ -402,6 +402,7 @@ static void SaveCollection(AppState& app) {
         f << "model=" << EscapeField(w.model) << "\n";
         f << "reference=" << EscapeField(w.reference) << "\n";
         f << "paidPrice=" << w.paidPrice << "\n";
+        f << "resalePrice=" << w.resalePrice << "\n";
         f << "style=" << EscapeField(w.style) << "\n";
         f << "movement=" << EscapeField(w.movement) << "\n";
         f << "caliber=" << EscapeField(w.caliber) << "\n";
@@ -611,6 +612,10 @@ static void LoadCollection(AppState& app) {
             else if (key == "paidPrice") {
                 double v = std::strtod(val.c_str(), nullptr);
                 if (std::isfinite(v) && v >= 0.0) cur.paidPrice = v;
+            }
+            else if (key == "resalePrice") {
+                double v = std::strtod(val.c_str(), nullptr);
+                if (std::isfinite(v) && v >= 0.0) cur.resalePrice = v;
             }
             else if (key == "style") cur.style = val;
             else if (key == "movement") {
@@ -844,6 +849,7 @@ static void ClearForm(AppState& app) {
     memset(app.fModel, 0, sizeof(app.fModel));
     memset(app.fReference, 0, sizeof(app.fReference));
     memset(app.fPaidPrice, 0, sizeof(app.fPaidPrice));
+    memset(app.fResalePrice, 0, sizeof(app.fResalePrice));
     memset(app.fStyle, 0, sizeof(app.fStyle));
     memset(app.fMovementType, 0, sizeof(app.fMovementType));
     memset(app.fCaliber, 0, sizeof(app.fCaliber));
@@ -911,6 +917,7 @@ static void OpenEditWatch(AppState& app, int idx) {
     snprintf(app.fModel, sizeof(app.fModel), "%s", w.model.c_str());
     snprintf(app.fReference, sizeof(app.fReference), "%s", w.reference.c_str());
     if (w.paidPrice > 0.0) snprintf(app.fPaidPrice, sizeof(app.fPaidPrice), "%.2f", w.paidPrice);
+    if (w.resalePrice > 0.0) snprintf(app.fResalePrice, sizeof(app.fResalePrice), "%.2f", w.resalePrice);
     snprintf(app.fStyle, sizeof(app.fStyle), "%s", w.style.c_str());
     if (IsValidMovementType(w.movement))
         snprintf(app.fMovementType, sizeof(app.fMovementType), "%s", w.movement.c_str());
@@ -1256,6 +1263,15 @@ static void SaveWatchForm(AppState& app) {
         }
     } else {
         w.paidPrice = 0.0;
+    }
+    std::string resalePriceText = Trim(app.fResalePrice);
+    if (!resalePriceText.empty()) {
+        if (!ParseDouble(resalePriceText.c_str(), w.resalePrice) || w.resalePrice < 0.0) {
+            SetStatus(app, "Enter a valid non-negative resale price.");
+            return;
+        }
+    } else {
+        w.resalePrice = 0.0;
     }
     w.style = Trim(app.fStyle);
     std::string movementType = Trim(app.fMovementType);
@@ -2985,6 +3001,9 @@ static void DrawAddWatchWindow(AppState& app) {
         ImGui::InputText("Paid Price", app.fPaidPrice, sizeof(app.fPaidPrice));
         ImGui::SameLine();
         ImGui::TextDisabled("(optional)");
+        ImGui::InputText("Resale Price", app.fResalePrice, sizeof(app.fResalePrice));
+        ImGui::SameLine();
+        ImGui::TextDisabled("(optional estimate)");
         ImGui::InputText("Style", app.fStyle, sizeof(app.fStyle));
         ImGui::SameLine();
         ImGui::TextDisabled("(e.g. Dress, Sport, Diver)");
@@ -3900,6 +3919,7 @@ static void DrawCollectionWindow(AppState& app) {
             ImGui::Separator();
             if (!w.reference.empty()) { ImGui::Text("Reference:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.reference.c_str()); }
             if (w.paidPrice > 0.0) { ImGui::Text("Paid Price:"); ImGui::SameLine(); ImGui::Text("%.2f", w.paidPrice); }
+            if (w.resalePrice > 0.0) { ImGui::Text("Resale Price:"); ImGui::SameLine(); ImGui::Text("%.2f", w.resalePrice); }
             if (!w.style.empty())     { ImGui::Text("Style:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.style.c_str()); }
             if (!w.movement.empty())  { ImGui::Text("Movement Type:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.movement.c_str()); }
             if (!w.caliber.empty())   { ImGui::Text("Movement Caliber:"); ImGui::SameLine(); ImGui::TextWrapped("%s", w.caliber.c_str()); }
@@ -3989,6 +4009,23 @@ static void DbPaidPriceCell(AppState& app, Watch& w) {
     ImGui::PopID();
 }
 
+static void DbResalePriceCell(AppState& app, Watch& w) {
+    ImGui::PushID("resalePrice");
+    char buf[32] = {};
+    if (w.resalePrice > 0.0) snprintf(buf, sizeof(buf), "%.2f", w.resalePrice);
+    ImGui::InputText("##dbresaleprice", buf, sizeof(buf));
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+        std::string t = Trim(buf);
+        double v = 0.0;
+        if (t.empty() || (ParseDouble(t.c_str(), v) && v >= 0.0)) {
+            if (w.resalePrice != v) { w.resalePrice = v; SaveCollection(app); }
+        } else {
+            SetStatus(app, "Enter a valid non-negative resale price.");
+        }
+    }
+    ImGui::PopID();
+}
+
 static void DbMovementCell(AppState& app, Watch& w) {
     ImGui::PushID("movement");
     const char* preview = w.movement.empty() ? "Select..." : w.movement.c_str();
@@ -4028,8 +4065,10 @@ static void DbCaliberCell(AppState& app, Watch& w) {
 static bool DbRowMatches(const Watch& w, const std::string& q) {
     if (q.empty()) return true;
     char priceBuf[32] = {};
+    char resalePriceBuf[32] = {};
     if (w.paidPrice > 0.0) snprintf(priceBuf, sizeof(priceBuf), "%.2f", w.paidPrice);
-    std::string hay = w.brand + " " + w.model + " " + w.reference + " " + priceBuf + " " + w.style + " " + w.movement + " " + w.caliber + " " + w.battery
+    if (w.resalePrice > 0.0) snprintf(resalePriceBuf, sizeof(resalePriceBuf), "%.2f", w.resalePrice);
+    std::string hay = w.brand + " " + w.model + " " + w.reference + " " + priceBuf + " " + resalePriceBuf + " " + w.style + " " + w.movement + " " + w.caliber + " " + w.battery
         + " " + w.caseSize + " " + w.caseHeight + " " + w.lugToLug + " " + w.lugWidth + " "
         + w.crystal + " " + w.waterResistance + " " + w.serviceDate + " " + w.batteryDate + " " + w.notes;
     return ContainsCI(hay, q);
@@ -4072,12 +4111,13 @@ static void DrawWatchDatabaseWindow(AppState& app) {
         ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX
             | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable
             | ImGuiTableFlags_Hideable | ImGuiTableFlags_SizingFixedFit;
-        if (ImGui::BeginTable("##watchdb", 17, flags, ImVec2(0, 0))) {
+        if (ImGui::BeginTable("##watchdb", 18, flags, ImVec2(0, 0))) {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn("Brand", ImGuiTableColumnFlags_WidthFixed, 120.0f);
             ImGui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthFixed, 140.0f);
             ImGui::TableSetupColumn("Reference", ImGuiTableColumnFlags_WidthFixed, 110.0f);
             ImGui::TableSetupColumn("Paid Price", ImGuiTableColumnFlags_WidthFixed, 100.0f);
+            ImGui::TableSetupColumn("Resale Price", ImGuiTableColumnFlags_WidthFixed, 100.0f);
             ImGui::TableSetupColumn("Style", ImGuiTableColumnFlags_WidthFixed, 120.0f);
             ImGui::TableSetupColumn("Movement Type", ImGuiTableColumnFlags_WidthFixed, 140.0f);
             ImGui::TableSetupColumn("Caliber", ImGuiTableColumnFlags_WidthFixed, 120.0f);
@@ -4106,6 +4146,8 @@ static void DrawWatchDatabaseWindow(AppState& app) {
                 DbTextCell(app, "reference", w.reference);
                 ImGui::TableNextColumn();
                 DbPaidPriceCell(app, w);
+                ImGui::TableNextColumn();
+                DbResalePriceCell(app, w);
                 ImGui::TableNextColumn();
                 DbTextCell(app, "style", w.style);
                 ImGui::TableNextColumn();
@@ -4867,9 +4909,9 @@ static void DrawKeybindingsWindow(AppState& app) {
         ImGui::TextUnformatted("Watch Collection Value");
         ImGui::Separator();
         ImGui::BulletText("Ctrl+/  : Open via 'Show Collection Value'");
-        ImGui::BulletText("Filter by text, brand, style, movement type, or only priced watches");
-        ImGui::BulletText("Sort by name or paid price; click a watch, brand, or style bar to select/filter");
-        ImGui::BulletText("Set Paid Price and Style in the Add/Edit Watch form or Watch Database");
+        ImGui::BulletText("Filter by text, brand, style, movement type, or only paid-priced watches");
+        ImGui::BulletText("Compare paid and resale totals; sort by either price; click a watch or bar to select/filter");
+        ImGui::BulletText("Set Paid Price and Resale Price in the Add/Edit Watch form or Watch Database");
         ImGui::BulletText("Esc     : Close window");
         ImGui::Spacing();
 
@@ -5809,21 +5851,30 @@ static void DrawCollectionValueWindow(AppState& app) {
     if (!app.valueStyleFilter.empty() && std::find(styles.begin(), styles.end(), app.valueStyleFilter) == styles.end())
         app.valueStyleFilter.clear();
     if (app.valueMovementFilter < 0 || app.valueMovementFilter > kMovementTypeCount) app.valueMovementFilter = 0;
-    if (app.valueSort < 0 || app.valueSort > 2) app.valueSort = 0;
+    if (app.valueSort < 0 || app.valueSort > 4) app.valueSort = 0;
 
     std::vector<int> rows;
-    double total = 0.0;
-    int pricedCount = 0;
+    double totalPaid = 0.0;
+    double totalResale = 0.0;
+    int paidCount = 0;
+    int resaleCount = 0;
     double maxPrice = 0.0;
+    double maxResalePrice = 0.0;
     int maxIndex = -1;
+    int maxResaleIndex = -1;
     for (int i = 0; i < (int)app.watches.size(); ++i) {
         const Watch& w = app.watches[i];
         if (!ValueRowMatches(app, w, filter)) continue;
         rows.push_back(i);
         if (w.paidPrice > 0.0) {
-            total += w.paidPrice;
-            pricedCount++;
+            totalPaid += w.paidPrice;
+            paidCount++;
             if (w.paidPrice > maxPrice) { maxPrice = w.paidPrice; maxIndex = i; }
+        }
+        if (w.resalePrice > 0.0) {
+            totalResale += w.resalePrice;
+            resaleCount++;
+            if (w.resalePrice > maxResalePrice) { maxResalePrice = w.resalePrice; maxResaleIndex = i; }
         }
     }
     std::sort(rows.begin(), rows.end(), [&](int a, int b) {
@@ -5831,6 +5882,8 @@ static void DrawCollectionValueWindow(AppState& app) {
         const Watch& wb = app.watches[b];
         if (app.valueSort == 1 && wa.paidPrice != wb.paidPrice) return wa.paidPrice > wb.paidPrice;
         if (app.valueSort == 2 && wa.paidPrice != wb.paidPrice) return wa.paidPrice < wb.paidPrice;
+        if (app.valueSort == 3 && wa.resalePrice != wb.resalePrice) return wa.resalePrice > wb.resalePrice;
+        if (app.valueSort == 4 && wa.resalePrice != wb.resalePrice) return wa.resalePrice < wb.resalePrice;
         return ToLower(WatchLabel(wa)) < ToLower(WatchLabel(wb));
     });
 
@@ -5884,9 +5937,9 @@ static void DrawCollectionValueWindow(AppState& app) {
             ImGui::EndCombo();
         }
         ImGui::SameLine();
-        ImGui::Checkbox("Only priced", &app.valueOnlyPriced);
+        ImGui::Checkbox("Only paid-priced", &app.valueOnlyPriced);
         ImGui::SameLine();
-        const char* sortViews[] = { "Sort: Name", "Sort: Price High-Low", "Sort: Price Low-High" };
+        const char* sortViews[] = { "Sort: Name", "Paid: High-Low", "Paid: Low-High", "Resale: High-Low", "Resale: Low-High" };
         ImGui::SetNextItemWidth(180);
         ImGui::Combo("##valuesort", &app.valueSort, sortViews, IM_ARRAYSIZE(sortViews));
         ImGui::SameLine();
@@ -5902,13 +5955,18 @@ static void DrawCollectionValueWindow(AppState& app) {
         ImGui::TextDisabled("(%d of %zu watches)", (int)rows.size(), app.watches.size());
 
         ImGui::Separator();
-        ImGui::Text("Total Collection Value: %.2f", total);
+        ImGui::Text("Total Paid: %.2f", totalPaid);
         ImGui::SameLine();
-        ImGui::TextDisabled("(%d priced, %d unpriced, avg priced %.2f)",
-                            pricedCount, (int)rows.size() - pricedCount,
-                            pricedCount > 0 ? total / (double)pricedCount : 0.0);
+        ImGui::TextDisabled("(%d priced, %d unpriced, avg paid %.2f)",
+                            paidCount, (int)rows.size() - paidCount,
+                            paidCount > 0 ? totalPaid / (double)paidCount : 0.0);
+        ImGui::Text("Total Resale Value: %.2f", totalResale);
+        ImGui::SameLine();
+        ImGui::TextDisabled("(%d priced, %d unpriced)", resaleCount, (int)rows.size() - resaleCount);
         if (maxIndex >= 0)
-            ImGui::TextDisabled("Highest in selection: %s (%.2f)", WatchLabel(app.watches[maxIndex]).c_str(), maxPrice);
+            ImGui::TextDisabled("Highest paid: %s (%.2f)", WatchLabel(app.watches[maxIndex]).c_str(), maxPrice);
+        if (maxResaleIndex >= 0)
+            ImGui::TextDisabled("Highest resale: %s (%.2f)", WatchLabel(app.watches[maxResaleIndex]).c_str(), maxResalePrice);
         ImGui::Separator();
 
         FocusPaletteSectionChild(app, "CollectionValue/Table");
@@ -5918,14 +5976,15 @@ static void DrawCollectionValueWindow(AppState& app) {
         } else {
             ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY
                 | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingFixedFit;
-            if (ImGui::BeginTable("##valuerows", 6, flags, ImVec2(0, 0))) {
+            if (ImGui::BeginTable("##valuerows", 7, flags, ImVec2(0, 0))) {
                 ImGui::TableSetupScrollFreeze(0, 1);
                 ImGui::TableSetupColumn("Watch", ImGuiTableColumnFlags_WidthStretch, 240.0f);
                 ImGui::TableSetupColumn("Reference", ImGuiTableColumnFlags_WidthFixed, 110.0f);
                 ImGui::TableSetupColumn("Style", ImGuiTableColumnFlags_WidthFixed, 110.0f);
                 ImGui::TableSetupColumn("Movement", ImGuiTableColumnFlags_WidthFixed, 120.0f);
                 ImGui::TableSetupColumn("Paid Price", ImGuiTableColumnFlags_WidthFixed, 110.0f);
-                ImGui::TableSetupColumn("Share", ImGuiTableColumnFlags_WidthFixed, 70.0f);
+                ImGui::TableSetupColumn("Resale Price", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+                ImGui::TableSetupColumn("Paid Share", ImGuiTableColumnFlags_WidthFixed, 80.0f);
                 ImGui::TableHeadersRow();
                 for (int i : rows) {
                     const Watch& w = app.watches[i];
@@ -5951,8 +6010,14 @@ static void DrawCollectionValueWindow(AppState& app) {
                     if (w.paidPrice > 0.0) ImGui::TextUnformatted(priceBuf);
                     else ImGui::TextDisabled("-");
                     ImGui::TableNextColumn();
-                    if (w.paidPrice > 0.0 && total > 0.0) {
-                        snprintf(priceBuf, sizeof(priceBuf), "%.1f%%", 100.0 * w.paidPrice / total);
+                    snprintf(priceBuf, sizeof(priceBuf), "%.2f", w.resalePrice);
+                    rightX = ImGui::GetCursorPosX() + ImGui::GetColumnWidth() - ImGui::CalcTextSize(priceBuf).x - 8.0f;
+                    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), rightX));
+                    if (w.resalePrice > 0.0) ImGui::TextUnformatted(priceBuf);
+                    else ImGui::TextDisabled("-");
+                    ImGui::TableNextColumn();
+                    if (w.paidPrice > 0.0 && totalPaid > 0.0) {
+                        snprintf(priceBuf, sizeof(priceBuf), "%.1f%%", 100.0 * w.paidPrice / totalPaid);
                         rightX = ImGui::GetCursorPosX() + ImGui::GetColumnWidth() - ImGui::CalcTextSize(priceBuf).x - 8.0f;
                         ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), rightX));
                         ImGui::TextUnformatted(priceBuf);
@@ -5969,7 +6034,7 @@ static void DrawCollectionValueWindow(AppState& app) {
         ImGui::SameLine();
         FocusPaletteSectionChild(app, "CollectionValue/Brands");
         ImGui::BeginChild("##valuebrands", ImVec2(0, 0), true);
-        ImGui::TextUnformatted("Value by Brand");
+        ImGui::TextUnformatted("Paid Value by Brand");
         ImGui::Separator();
         struct BrandValue { std::string name; double value = 0.0; int count = 0; };
         std::vector<BrandValue> brandValues;
@@ -6024,7 +6089,7 @@ static void DrawCollectionValueWindow(AppState& app) {
             }
         }
         ImGui::Spacing();
-        ImGui::TextUnformatted("Value by Style");
+        ImGui::TextUnformatted("Paid Value by Style");
         ImGui::Separator();
         struct StyleValue { std::string name; double value = 0.0; int count = 0; };
         std::vector<StyleValue> styleValues;

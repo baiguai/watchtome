@@ -30,6 +30,7 @@ struct Watch {
     std::string model;
     std::string reference;
     double paidPrice = 0.0;
+    double resalePrice = 0.0;
     std::string style;
     std::string movement;
     std::string caliber;
@@ -147,6 +148,7 @@ struct AppState {
     char fModel[128] = {};
     char fReference[128] = {};
     char fPaidPrice[32] = {};
+    char fResalePrice[32] = {};
     char fStyle[128] = {};
     char fMovementType[64] = {};
     char fCaliber[128] = {};
