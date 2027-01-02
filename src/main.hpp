@@ -24,12 +24,19 @@
 
 namespace fs = std::filesystem;
 
+/*!
+    Watch Struct
+*/
+//>>
 struct Watch {
     std::string id;
     std::string brand;
     std::string model;
     std::string reference;
     double paidPrice = 0.0;
+    bool wishlist = false;
+    std::string purchaseDate;
+    double resalePrice = 0.0;
     std::string style;
     std::string movement;
     std::string caliber;
@@ -49,13 +56,25 @@ struct Watch {
     int imageWidth = 0;
     int imageHeight = 0;
 };
+//<<
+//!
 
+/*!
+    Journal Entry Struct
+*/
+//>>
 struct JournalEntry {
     std::string date; // YYYY-MM-DD
     std::vector<std::string> watchIds;
     std::string notes;
 };
+//<<
+//!
 
+/*!
+    Movement Reading Struct
+*/
+//>>
 struct MovementReading {
     std::string id;
     std::string watchId;
@@ -64,7 +83,13 @@ struct MovementReading {
     double beatError = 0.0;  // milliseconds
     double amplitude = 0.0;  // degrees
 };
+//<<
+//!
 
+/*!
+    Price Entry Struct
+*/
+//>>
 struct PriceEntry {
     std::string id;
     std::string watchId;
@@ -72,7 +97,13 @@ struct PriceEntry {
     double price = 0.0;
     std::string source;
 };
+//<<
+//!
 
+/*!
+    Calibre Struct
+*/
+//>>
 struct Calibre {
     std::string id;
     std::string name;          // caliber designation, e.g. "NH35A", "Cal. 3135", "ETA 2824-2"
@@ -101,7 +132,13 @@ struct Calibre {
     int imageWidth = 0;
     int imageHeight = 0;
 };
+//<<
+//!
 
+/*!
+    App State Struct
+*/
+//>>
 struct AppState {
     fs::path exeDir;
     fs::path dataDir;
@@ -120,6 +157,7 @@ struct AppState {
     float collectionWatchesWidth = 280.0f;
     char collectionFilter[128] = {};
     bool collectionFocusFilter = false;
+    bool collectionShowWishlist = false;
 
     bool showCollection = true;
     bool showAddWatch = false;
@@ -137,6 +175,9 @@ struct AppState {
     bool showCollectionValue = false;
     bool showMarketTrends = false;
     bool showMarketPriceForm = false;
+    bool showTimeSetter = false;
+    bool timeSetterFrozen = false;
+    int64_t timeSetterFrozenAt = 0;
     bool showThemes = false;
     bool requestDeleteConfirm = false;
 
@@ -147,6 +188,9 @@ struct AppState {
     char fModel[128] = {};
     char fReference[128] = {};
     char fPaidPrice[32] = {};
+    bool fWishlist = false;
+    char fPurchaseDate[32] = {};
+    char fResalePrice[32] = {};
     char fStyle[128] = {};
     char fMovementType[64] = {};
     char fCaliber[128] = {};
@@ -243,6 +287,7 @@ struct AppState {
     // watch database
     char databaseFilter[128] = {};
     bool databaseFocusFilter = false;
+    bool databaseShowWishlist = false;
 
     // trends
     int trendView = 0; // 0=most worn, 1=case size, 2=style
@@ -294,5 +339,7 @@ struct AppState {
     bool calibreFocusName = false;
     bool calibrePickerFocusFilter = false;
 };
+//<<
+//!
 
 #endif
