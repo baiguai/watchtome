@@ -1,7 +1,11 @@
 #ifndef MAIN_HPP
 #define MAIN_HPP
 
+#ifdef __APPLE__
+#include <OpenGL/gl.h>
+#else
 #include <GL/gl.h>
+#endif
 #include <GLFW/glfw3.h>
 #include "imgui.h"
 #include "imgui_stdlib.h"

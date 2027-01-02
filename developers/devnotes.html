@@ -1003,7 +1003,7 @@
   {
     "id": "dea8cf44",
     "title": "Project Structure",
-    "content": "Project Structure\n\nwatchtome/\n|-- app.sh\n|-- build-windows.sh\n|-- build.sh\n|-- cmake/\n|   |-- deps.cmake\n|   `-- mingw-x86_64.cmake\n|-- CMakeLists.txt\n|-- CMakeLists.txt.in\n|-- config/\n|   `-- scribboleth.html\n|-- config.sh\n|-- data/\n|   `-- command_palette.toml\n|-- deploy.sh\n|-- developers/\n|   `-- devnotes.html\n|-- docs/\n|   `-- COMMAND_PALETTE.md\n|-- docsgen/\n|   |-- config/\n|   |   `-- main.json\n|   |-- gendocs.sh\n|   |-- harvest.py\n|   |-- help_cpp.html\n|   |-- help_python.html\n|   |-- helpgen.py\n|   |-- langs/\n|   |   |-- cpp.json\n|   |   `-- python.json\n|   `-- run.sh\n|-- ESCAPE_KEY_IMPLEMENTATION.md\n|-- imgui.ini\n|-- leakcheck.sh\n|-- LICENSE\n|-- README.md\n|-- run.sh\n|-- setup.sh\n|-- src/\n|   |-- main.cpp\n|   |-- main.hpp\n|   `-- stb_image.h\n|-- test_escape_key.md\n`-- upgrade.sh",
+    "content": "Project Structure\n\nwatchtome/\n|-- app.sh\n|-- build-macos.sh\n|-- build-windows.sh\n|-- build.sh\n|-- cmake/\n|   |-- deps.cmake\n|   |-- generate-cmake.py\n|   `-- mingw-x86_64.cmake\n|-- CMakeLists.txt\n|-- CMakeLists.txt.in\n|-- config/\n|   `-- scribboleth.html\n|-- config.sh\n|-- data/\n|   `-- command_palette.toml\n|-- deploy.sh\n|-- developers/\n|   `-- devnotes.html\n|-- docs/\n|   `-- COMMAND_PALETTE.md\n|-- docsgen/\n|   |-- config/\n|   |   `-- main.json\n|   |-- gendocs.sh\n|   |-- harvest.py\n|   |-- help_cpp.html\n|   |-- help_python.html\n|   |-- helpgen.py\n|   |-- langs/\n|   |   |-- cpp.json\n|   |   `-- python.json\n|   `-- run.sh\n|-- ESCAPE_KEY_IMPLEMENTATION.md\n|-- imgui.ini\n|-- leakcheck.sh\n|-- LICENSE\n|-- README.md\n|-- run.sh\n|-- setup.sh\n|-- src/\n|   |-- main.cpp\n|   |-- main.hpp\n|   `-- stb_image.h\n|-- test_escape_key.md\n`-- upgrade.sh",
     "children": [],
     "expanded": false
   },
@@ -1020,21 +1020,21 @@
           {
             "id": "f1165305",
             "title": "Base 64 Decode",
-            "content": "Base 64 Decode\n\nSignature: static std::vector<unsigned char> Base64Decode(const std::string& in)\nMethod: Base64Decode\nReturns: static std::vector<unsigned char>\nParameters:\n    in const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:668]_main.cpp_\n    [main.cpp:713]_main.cpp_",
+            "content": "Base 64 Decode\n\nSignature: static std::vector<unsigned char> Base64Decode(const std::string& in)\nMethod: Base64Decode\nReturns: static std::vector<unsigned char>\nParameters:\n    in const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:679]_main.cpp_\n    [main.cpp:724]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "a5bc1f16",
             "title": "Base 64 Encode",
-            "content": "Base 64 Encode\n\nSignature: static std::string Base64Encode(const std::vector<unsigned char>& data)\nMethod: Base64Encode\nReturns: static std::string\nParameters:\n    data const std::vector<unsigned char>&\nCalls: (none found)\nCalled By:\n    [main.cpp:556]_main.cpp_\n    [main.cpp:616]_main.cpp_",
+            "content": "Base 64 Encode\n\nSignature: static std::string Base64Encode(const std::vector<unsigned char>& data)\nMethod: Base64Encode\nReturns: static std::string\nParameters:\n    data const std::vector<unsigned char>&\nCalls: (none found)\nCalled By:\n    [main.cpp:567]_main.cpp_\n    [main.cpp:627]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "fb8beac6",
             "title": "Contains CI",
-            "content": "Contains CI\n\nSignature: static bool ContainsCI(const std::string& hay, const std::string& needle)\nMethod: ContainsCI\nReturns: static bool\nParameters:\n    hay    const std::string&\n    needle const std::string&\nCalls:\n    [ToLower]_To Lower_\nCalled By:\n    [main.cpp:1129]_main.cpp_\n    [main.cpp:4361]_main.cpp_\n    [main.cpp:5007]_main.cpp_\n    [NormalizeMovementType]_Normalize Movement Type_",
+            "content": "Contains CI\n\nSignature: static bool ContainsCI(const std::string& hay, const std::string& needle)\nMethod: ContainsCI\nReturns: static bool\nParameters:\n    hay    const std::string&\n    needle const std::string&\nCalls:\n    [ToLower]_To Lower_\nCalled By:\n    [main.cpp:1140]_main.cpp_\n    [main.cpp:4372]_main.cpp_\n    [main.cpp:5018]_main.cpp_\n    [NormalizeMovementType]_Normalize Movement Type_",
             "children": [],
             "expanded": false
           },
@@ -1048,49 +1048,49 @@
           {
             "id": "750ff1eb",
             "title": "Escape Field",
-            "content": "Escape Field\n\nSignature: static std::string EscapeField(const std::string& s)\nMethod: EscapeField\nReturns: static std::string\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:434]_main.cpp_\n    [main.cpp:529]_main.cpp_\n    [main.cpp:530]_main.cpp_\n    [main.cpp:531]_main.cpp_\n    [main.cpp:532]_main.cpp_\n    [main.cpp:535]_main.cpp_\n    [main.cpp:537]_main.cpp_\n    [main.cpp:538]_main.cpp_\n    [main.cpp:539]_main.cpp_\n    [main.cpp:540]_main.cpp_\n    [main.cpp:541]_main.cpp_\n    [main.cpp:542]_main.cpp_\n    [main.cpp:543]_main.cpp_\n    [main.cpp:544]_main.cpp_\n    [main.cpp:545]_main.cpp_\n    [main.cpp:546]_main.cpp_\n    [main.cpp:547]_main.cpp_\n    [main.cpp:548]_main.cpp_\n    [main.cpp:549]_main.cpp_\n    [main.cpp:550]_main.cpp_\n    [main.cpp:551]_main.cpp_\n    [main.cpp:564]_main.cpp_\n    [main.cpp:565]_main.cpp_\n    [main.cpp:566]_main.cpp_\n    [main.cpp:571]_main.cpp_\n    [main.cpp:572]_main.cpp_\n    [main.cpp:573]_main.cpp_\n    [main.cpp:581]_main.cpp_\n    [main.cpp:582]_main.cpp_\n    [main.cpp:583]_main.cpp_\n    [main.cpp:585]_main.cpp_\n    [main.cpp:590]_main.cpp_\n    [main.cpp:591]_main.cpp_\n    [main.cpp:592]_main.cpp_\n    [main.cpp:593]_main.cpp_\n    [main.cpp:594]_main.cpp_\n    [main.cpp:595]_main.cpp_\n    [main.cpp:596]_main.cpp_\n    [main.cpp:597]_main.cpp_\n    [main.cpp:598]_main.cpp_\n    [main.cpp:599]_main.cpp_\n    [main.cpp:600]_main.cpp_\n    [main.cpp:601]_main.cpp_\n    [main.cpp:602]_main.cpp_\n    [main.cpp:603]_main.cpp_\n    [main.cpp:604]_main.cpp_\n    [main.cpp:605]_main.cpp_\n    [main.cpp:606]_main.cpp_\n    [main.cpp:607]_main.cpp_\n    [main.cpp:608]_main.cpp_\n    [main.cpp:609]_main.cpp_\n    [main.cpp:610]_main.cpp_\n    [main.cpp:611]_main.cpp_\n    [main.cpp:612]_main.cpp_",
+            "content": "Escape Field\n\nSignature: static std::string EscapeField(const std::string& s)\nMethod: EscapeField\nReturns: static std::string\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:445]_main.cpp_\n    [main.cpp:540]_main.cpp_\n    [main.cpp:541]_main.cpp_\n    [main.cpp:542]_main.cpp_\n    [main.cpp:543]_main.cpp_\n    [main.cpp:546]_main.cpp_\n    [main.cpp:548]_main.cpp_\n    [main.cpp:549]_main.cpp_\n    [main.cpp:550]_main.cpp_\n    [main.cpp:551]_main.cpp_\n    [main.cpp:552]_main.cpp_\n    [main.cpp:553]_main.cpp_\n    [main.cpp:554]_main.cpp_\n    [main.cpp:555]_main.cpp_\n    [main.cpp:556]_main.cpp_\n    [main.cpp:557]_main.cpp_\n    [main.cpp:558]_main.cpp_\n    [main.cpp:559]_main.cpp_\n    [main.cpp:560]_main.cpp_\n    [main.cpp:561]_main.cpp_\n    [main.cpp:562]_main.cpp_\n    [main.cpp:575]_main.cpp_\n    [main.cpp:576]_main.cpp_\n    [main.cpp:577]_main.cpp_\n    [main.cpp:582]_main.cpp_\n    [main.cpp:583]_main.cpp_\n    [main.cpp:584]_main.cpp_\n    [main.cpp:592]_main.cpp_\n    [main.cpp:593]_main.cpp_\n    [main.cpp:594]_main.cpp_\n    [main.cpp:596]_main.cpp_\n    [main.cpp:601]_main.cpp_\n    [main.cpp:602]_main.cpp_\n    [main.cpp:603]_main.cpp_\n    [main.cpp:604]_main.cpp_\n    [main.cpp:605]_main.cpp_\n    [main.cpp:606]_main.cpp_\n    [main.cpp:607]_main.cpp_\n    [main.cpp:608]_main.cpp_\n    [main.cpp:609]_main.cpp_\n    [main.cpp:610]_main.cpp_\n    [main.cpp:611]_main.cpp_\n    [main.cpp:612]_main.cpp_\n    [main.cpp:613]_main.cpp_\n    [main.cpp:614]_main.cpp_\n    [main.cpp:615]_main.cpp_\n    [main.cpp:616]_main.cpp_\n    [main.cpp:617]_main.cpp_\n    [main.cpp:618]_main.cpp_\n    [main.cpp:619]_main.cpp_\n    [main.cpp:620]_main.cpp_\n    [main.cpp:621]_main.cpp_\n    [main.cpp:622]_main.cpp_\n    [main.cpp:623]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "98eb9e3c",
             "title": "Free Texture Calibre",
-            "content": "Free Texture Calibre\n\nSignature: static void FreeTexture(Calibre& c)\nMethod: FreeTexture\nReturns: static void\nParameters:\n    c Calibre&\nCalls: (none found)\nCalled By:\n    [LoadCalibreTexture]_Load Calibre Texture_\n    [LoadWatchTexture]_Load Watch Texture_\n    [main.cpp:1304]_main.cpp_\n    [main.cpp:1355]_main.cpp_\n    [main.cpp:1454]_main.cpp_\n    [main.cpp:1478]_main.cpp_\n    [main.cpp:639]_main.cpp_\n    [main.cpp:640]_main.cpp_\n    [main.cpp:6596]_main.cpp_\n    [main.cpp:6597]_main.cpp_",
+            "content": "Free Texture Calibre\n\nSignature: static void FreeTexture(Calibre& c)\nMethod: FreeTexture\nReturns: static void\nParameters:\n    c Calibre&\nCalls: (none found)\nCalled By:\n    [LoadCalibreTexture]_Load Calibre Texture_\n    [LoadWatchTexture]_Load Watch Texture_\n    [main.cpp:1315]_main.cpp_\n    [main.cpp:1366]_main.cpp_\n    [main.cpp:1465]_main.cpp_\n    [main.cpp:1489]_main.cpp_\n    [main.cpp:650]_main.cpp_\n    [main.cpp:651]_main.cpp_\n    [main.cpp:6619]_main.cpp_\n    [main.cpp:6620]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "0f958d53",
             "title": "Free Texture Watch",
-            "content": "Free Texture Watch\n\nSignature: static void FreeTexture(Watch& w)\nMethod: FreeTexture\nReturns: static void\nParameters:\n    w Watch&\nCalls: (none found)\nCalled By:\n    [LoadCalibreTexture]_Load Calibre Texture_\n    [LoadWatchTexture]_Load Watch Texture_\n    [main.cpp:1304]_main.cpp_\n    [main.cpp:1355]_main.cpp_\n    [main.cpp:1454]_main.cpp_\n    [main.cpp:1478]_main.cpp_\n    [main.cpp:639]_main.cpp_\n    [main.cpp:640]_main.cpp_\n    [main.cpp:6596]_main.cpp_\n    [main.cpp:6597]_main.cpp_",
+            "content": "Free Texture Watch\n\nSignature: static void FreeTexture(Watch& w)\nMethod: FreeTexture\nReturns: static void\nParameters:\n    w Watch&\nCalls: (none found)\nCalled By:\n    [LoadCalibreTexture]_Load Calibre Texture_\n    [LoadWatchTexture]_Load Watch Texture_\n    [main.cpp:1315]_main.cpp_\n    [main.cpp:1366]_main.cpp_\n    [main.cpp:1465]_main.cpp_\n    [main.cpp:1489]_main.cpp_\n    [main.cpp:650]_main.cpp_\n    [main.cpp:651]_main.cpp_\n    [main.cpp:6619]_main.cpp_\n    [main.cpp:6620]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "71a62340",
             "title": "Free Watch Image Preview",
-            "content": "Free Watch Image Preview\n\nSignature: static void FreeWatchImagePreview(AppState& app)\nMethod: FreeWatchImagePreview\nReturns: static void\nParameters:\n    app AppState&\nCalls: (none found)\nCalled By:\n    [main.cpp:1007]_main.cpp_\n    [main.cpp:6595]_main.cpp_\n    [UpdateWatchImagePreview]_Update Watch Image Preview_",
+            "content": "Free Watch Image Preview\n\nSignature: static void FreeWatchImagePreview(AppState& app)\nMethod: FreeWatchImagePreview\nReturns: static void\nParameters:\n    app AppState&\nCalls: (none found)\nCalled By:\n    [main.cpp:1018]_main.cpp_\n    [main.cpp:6618]_main.cpp_\n    [UpdateWatchImagePreview]_Update Watch Image Preview_",
             "children": [],
             "expanded": false
           },
           {
             "id": "6a3d0036",
             "title": "Get Exe Dir",
-            "content": "Get Exe Dir\n\n--------------------------------------------------------------------------------\n\nSignature: static fs::path GetExeDir()\nMethod: GetExeDir\nReturns: static fs::path\nCalls: (none found)\nCalled By:\n    [main.cpp:6483]_main.cpp_\n\nstatic fs::path GetExeDir() {\n#ifdef _WIN32\n    char buf[MAX_PATH];\n    DWORD n = GetModuleFileNameA(NULL, buf, MAX_PATH);\n    if (n > 0) return fs::path(std::string(buf, n)).parent_path();\n    return fs::current_path();\n#else\n    char buf[4096];\n    ssize_t n = readlink(\"/proc/self/exe\", buf, sizeof(buf) - 1);\n    if (n > 0) {\n        buf[n] = '\\0';\n        return fs::path(buf).parent_path();\n    }\n    return fs::current_path();\n#endif\n}",
+            "content": "Get Exe Dir\n\n--------------------------------------------------------------------------------\n\nSignature: static fs::path GetExeDir()\nMethod: GetExeDir\nReturns: static fs::path\nCalls: (none found)\nCalled By:\n    [main.cpp:6502]_main.cpp_\n\nstatic fs::path GetExeDir() {\n#ifdef _WIN32\n    char buf[MAX_PATH];\n    DWORD n = GetModuleFileNameA(NULL, buf, MAX_PATH);\n    if (n > 0) return fs::path(std::string(buf, n)).parent_path();\n    return fs::current_path();\n#elif defined(__APPLE__)\n    uint32_t size = 0;\n    if (_NSGetExecutablePath(nullptr, &size) != -1 && size > 0) {\n        std::vector<char> path(size);\n        if (_NSGetExecutablePath(path.data(), &size) == 0)\n            return fs::path(path.data()).parent_path();\n    }\n    return fs::current_path();\n#else\n    char buf[4096];\n    ssize_t n = readlink(\"/proc/self/exe\", buf, sizeof(buf) - 1);\n    if (n > 0) {\n        buf[n] = '\\0';\n        return fs::path(buf).parent_path();\n    }\n    return fs::current_path();\n#endif\n}",
             "children": [],
             "expanded": false
           },
           {
             "id": "e594c73b",
             "title": "Is Battery Movement Type",
-            "content": "Is Battery Movement Type\n\nSignature: static bool IsBatteryMovementType(const std::string& s)\nMethod: IsBatteryMovementType\nReturns: static bool\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:1239]_main.cpp_\n    [main.cpp:1434]_main.cpp_\n    [main.cpp:1634]_main.cpp_\n    [main.cpp:3332]_main.cpp_\n    [main.cpp:4232]_main.cpp_",
+            "content": "Is Battery Movement Type\n\nSignature: static bool IsBatteryMovementType(const std::string& s)\nMethod: IsBatteryMovementType\nReturns: static bool\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:1250]_main.cpp_\n    [main.cpp:1445]_main.cpp_\n    [main.cpp:1645]_main.cpp_\n    [main.cpp:3343]_main.cpp_\n    [main.cpp:4243]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "920f700a",
             "title": "Is Valid Movement Type",
-            "content": "Is Valid Movement Type\n\nSignature: static bool IsValidMovementType(const std::string& s)\nMethod: IsValidMovementType\nReturns: static bool\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:1061]_main.cpp_\n    [main.cpp:1187]_main.cpp_\n    [main.cpp:1204]_main.cpp_\n    [main.cpp:1237]_main.cpp_\n    [main.cpp:1271]_main.cpp_\n    [main.cpp:1419]_main.cpp_\n    [main.cpp:682]_main.cpp_\n    [main.cpp:727]_main.cpp_\n    [NormalizeMovementType]_Normalize Movement Type_",
+            "content": "Is Valid Movement Type\n\nSignature: static bool IsValidMovementType(const std::string& s)\nMethod: IsValidMovementType\nReturns: static bool\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:1072]_main.cpp_\n    [main.cpp:1198]_main.cpp_\n    [main.cpp:1215]_main.cpp_\n    [main.cpp:1248]_main.cpp_\n    [main.cpp:1282]_main.cpp_\n    [main.cpp:1430]_main.cpp_\n    [main.cpp:693]_main.cpp_\n    [main.cpp:738]_main.cpp_\n    [NormalizeMovementType]_Normalize Movement Type_",
             "children": [],
             "expanded": false
           },
@@ -1111,35 +1111,35 @@
           {
             "id": "80cce4f6",
             "title": "Load Calibre Texture",
-            "content": "Load Calibre Texture\n\nSignature: static void LoadCalibreTexture(Calibre& c, const fs::path& dataDir)\nMethod: LoadCalibreTexture\nReturns: static void\nParameters:\n    c       Calibre&\n    dataDir const fs::path&\nCalls:\n    [CreateTextureFromMemory]_Create Texture From Memory_\n    [FreeTexture]_Free Texture Calibre_\n    [FreeTexture]_Free Texture Watch_\n    [ReadFileBytes]_Read File Bytes_\nCalled By:\n    [main.cpp:1312]_main.cpp_\n    [main.cpp:841]_main.cpp_",
+            "content": "Load Calibre Texture\n\nSignature: static void LoadCalibreTexture(Calibre& c, const fs::path& dataDir)\nMethod: LoadCalibreTexture\nReturns: static void\nParameters:\n    c       Calibre&\n    dataDir const fs::path&\nCalls:\n    [CreateTextureFromMemory]_Create Texture From Memory_\n    [FreeTexture]_Free Texture Calibre_\n    [FreeTexture]_Free Texture Watch_\n    [ReadFileBytes]_Read File Bytes_\nCalled By:\n    [main.cpp:1323]_main.cpp_\n    [main.cpp:852]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "8bda7881",
             "title": "Load Watch Texture",
-            "content": "Load Watch Texture\n\nSignature: static void LoadWatchTexture(Watch& w, const fs::path& dataDir)\nMethod: LoadWatchTexture\nReturns: static void\nParameters:\n    w       Watch&\n    dataDir const fs::path&\nCalls:\n    [CreateTextureFromMemory]_Create Texture From Memory_\n    [FreeTexture]_Free Texture Calibre_\n    [FreeTexture]_Free Texture Watch_\n    [ReadFileBytes]_Read File Bytes_\nCalled By:\n    [main.cpp:1456]_main.cpp_\n    [main.cpp:1461]_main.cpp_\n    [main.cpp:843]_main.cpp_",
+            "content": "Load Watch Texture\n\nSignature: static void LoadWatchTexture(Watch& w, const fs::path& dataDir)\nMethod: LoadWatchTexture\nReturns: static void\nParameters:\n    w       Watch&\n    dataDir const fs::path&\nCalls:\n    [CreateTextureFromMemory]_Create Texture From Memory_\n    [FreeTexture]_Free Texture Calibre_\n    [FreeTexture]_Free Texture Watch_\n    [ReadFileBytes]_Read File Bytes_\nCalled By:\n    [main.cpp:1467]_main.cpp_\n    [main.cpp:1472]_main.cpp_\n    [main.cpp:854]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "58b5c626",
             "title": "Make ID",
-            "content": "Make ID\n\nSignature: static std::string MakeId()\nMethod: MakeId\nReturns: static std::string\nCalls: (none found)\nCalled By:\n    [main.cpp:1266]_main.cpp_\n    [main.cpp:1392]_main.cpp_\n    [main.cpp:1779]_main.cpp_\n    [main.cpp:1932]_main.cpp_\n    [main.cpp:675]_main.cpp_\n    [main.cpp:720]_main.cpp_\n    [main.cpp:729]_main.cpp_",
+            "content": "Make ID\n\nSignature: static std::string MakeId()\nMethod: MakeId\nReturns: static std::string\nCalls: (none found)\nCalled By:\n    [main.cpp:1277]_main.cpp_\n    [main.cpp:1403]_main.cpp_\n    [main.cpp:1790]_main.cpp_\n    [main.cpp:1943]_main.cpp_\n    [main.cpp:686]_main.cpp_\n    [main.cpp:731]_main.cpp_\n    [main.cpp:740]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "974db498",
             "title": "Normalize Movement Type",
-            "content": "Normalize Movement Type\n\nSignature: static std::string NormalizeMovementType(const std::string& s)\nMethod: NormalizeMovementType\nReturns: static std::string\nParameters:\n    s const std::string&\nCalls:\n    [ContainsCI]_Contains CI_\n    [IsValidMovementType]_Is Valid Movement Type_\n    [ToLower]_To Lower_\nCalled By:\n    [main.cpp:728]_main.cpp_\n    [main.cpp:756]_main.cpp_",
+            "content": "Normalize Movement Type\n\nSignature: static std::string NormalizeMovementType(const std::string& s)\nMethod: NormalizeMovementType\nReturns: static std::string\nParameters:\n    s const std::string&\nCalls:\n    [ContainsCI]_Contains CI_\n    [IsValidMovementType]_Is Valid Movement Type_\n    [ToLower]_To Lower_\nCalled By:\n    [main.cpp:739]_main.cpp_\n    [main.cpp:767]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "dd277fda",
             "title": "Read File Bytes",
-            "content": "Read File Bytes\n\nSignature: static std::vector<unsigned char> ReadFileBytes(const fs::path& p)\nMethod: ReadFileBytes\nReturns: static std::vector<unsigned char>\nParameters:\n    p const fs::path&\nCalls: (none found)\nCalled By:\n    [LoadCalibreTexture]_Load Calibre Texture_\n    [LoadWatchTexture]_Load Watch Texture_\n    [main.cpp:554]_main.cpp_\n    [main.cpp:614]_main.cpp_\n    [UpdateWatchImagePreview]_Update Watch Image Preview_",
+            "content": "Read File Bytes\n\nSignature: static std::vector<unsigned char> ReadFileBytes(const fs::path& p)\nMethod: ReadFileBytes\nReturns: static std::vector<unsigned char>\nParameters:\n    p const fs::path&\nCalls: (none found)\nCalled By:\n    [LoadCalibreTexture]_Load Calibre Texture_\n    [LoadWatchTexture]_Load Watch Texture_\n    [main.cpp:565]_main.cpp_\n    [main.cpp:625]_main.cpp_\n    [UpdateWatchImagePreview]_Update Watch Image Preview_",
             "children": [],
             "expanded": false
           },
@@ -1153,7 +1153,7 @@
           {
             "id": "702a37e6",
             "title": "Theme Color String",
-            "content": "Theme Color String\n\nSignature: static std::string ThemeColorString(const ImVec4& c)\nMethod: ThemeColorString\nReturns: static std::string\nParameters:\n    c const ImVec4&\nCalls: (none found)\nCalled By:\n    [main.cpp:436]_main.cpp_\n    [main.cpp:437]_main.cpp_\n    [main.cpp:438]_main.cpp_\n    [main.cpp:439]_main.cpp_\n    [main.cpp:440]_main.cpp_\n    [main.cpp:441]_main.cpp_",
+            "content": "Theme Color String\n\nSignature: static std::string ThemeColorString(const ImVec4& c)\nMethod: ThemeColorString\nReturns: static std::string\nParameters:\n    c const ImVec4&\nCalls: (none found)\nCalled By:\n    [main.cpp:447]_main.cpp_\n    [main.cpp:448]_main.cpp_\n    [main.cpp:449]_main.cpp_\n    [main.cpp:450]_main.cpp_\n    [main.cpp:451]_main.cpp_\n    [main.cpp:452]_main.cpp_",
             "children": [],
             "expanded": false
           },
@@ -1167,28 +1167,28 @@
           {
             "id": "54af4659",
             "title": "To Lower",
-            "content": "To Lower\n\nSignature: static std::string ToLower(std::string s)\nMethod: ToLower\nReturns: static std::string\nParameters:\n    s std::string\nCalls: (none found)\nCalled By:\n    [ContainsCI]_Contains CI_\n    [main.cpp:1141]_main.cpp_\n    [main.cpp:1143]_main.cpp_\n    [main.cpp:1573]_main.cpp_\n    [main.cpp:1574]_main.cpp_\n    [main.cpp:1589]_main.cpp_\n    [main.cpp:3668]_main.cpp_\n    [main.cpp:4582]_main.cpp_\n    [main.cpp:6151]_main.cpp_\n    [main.cpp:6192]_main.cpp_\n    [main.cpp:855]_main.cpp_\n    [main.cpp:887]_main.cpp_\n    [NormalizeMovementType]_Normalize Movement Type_",
+            "content": "To Lower\n\nSignature: static std::string ToLower(std::string s)\nMethod: ToLower\nReturns: static std::string\nParameters:\n    s std::string\nCalls: (none found)\nCalled By:\n    [ContainsCI]_Contains CI_\n    [main.cpp:1152]_main.cpp_\n    [main.cpp:1154]_main.cpp_\n    [main.cpp:1584]_main.cpp_\n    [main.cpp:1585]_main.cpp_\n    [main.cpp:1600]_main.cpp_\n    [main.cpp:3679]_main.cpp_\n    [main.cpp:4593]_main.cpp_\n    [main.cpp:6162]_main.cpp_\n    [main.cpp:6203]_main.cpp_\n    [main.cpp:866]_main.cpp_\n    [main.cpp:898]_main.cpp_\n    [NormalizeMovementType]_Normalize Movement Type_",
             "children": [],
             "expanded": false
           },
           {
             "id": "886fe746",
             "title": "Trim",
-            "content": "Trim\n\nSignature: static std::string Trim(const std::string& s)\nMethod: Trim\nReturns: static std::string\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:1239]_main.cpp_\n    [main.cpp:1240]_main.cpp_\n    [main.cpp:1253]_main.cpp_\n    [main.cpp:1269]_main.cpp_\n    [main.cpp:1270]_main.cpp_\n    [main.cpp:1272]_main.cpp_\n    [main.cpp:1273]_main.cpp_\n    [main.cpp:1274]_main.cpp_\n    [main.cpp:1275]_main.cpp_\n    [main.cpp:1276]_main.cpp_\n    [main.cpp:1277]_main.cpp_\n    [main.cpp:1278]_main.cpp_\n    [main.cpp:1279]_main.cpp_\n    [main.cpp:1280]_main.cpp_\n    [main.cpp:1281]_main.cpp_\n    [main.cpp:1282]_main.cpp_\n    [main.cpp:1283]_main.cpp_\n    [main.cpp:1284]_main.cpp_\n    [main.cpp:1285]_main.cpp_\n    [main.cpp:1286]_main.cpp_\n    [main.cpp:1287]_main.cpp_\n    [main.cpp:1288]_main.cpp_\n    [main.cpp:1289]_main.cpp_\n    [main.cpp:1371]_main.cpp_\n    [main.cpp:1382]_main.cpp_\n    [main.cpp:1383]_main.cpp_\n    [main.cpp:1396]_main.cpp_\n    [main.cpp:1398]_main.cpp_\n    [main.cpp:1399]_main.cpp_\n    [main.cpp:1408]_main.cpp_\n    [main.cpp:1417]_main.cpp_\n    [main.cpp:1418]_main.cpp_\n    [main.cpp:1425]_main.cpp_\n    [main.cpp:1428]_main.cpp_\n    [main.cpp:1429]_main.cpp_\n    [main.cpp:1430]_main.cpp_\n    [main.cpp:1431]_main.cpp_\n    [main.cpp:1432]_main.cpp_\n    [main.cpp:1433]_main.cpp_\n    [main.cpp:1435]_main.cpp_\n    [main.cpp:1436]_main.cpp_\n    [main.cpp:1441]_main.cpp_\n    [main.cpp:1443]_main.cpp_\n    [main.cpp:1620]_main.cpp_\n    [main.cpp:1766]_main.cpp_\n    [main.cpp:1922]_main.cpp_\n    [main.cpp:1926]_main.cpp_\n    [main.cpp:2907]_main.cpp_\n    [main.cpp:2952]_main.cpp_\n    [main.cpp:2956]_main.cpp_\n    [main.cpp:2966]_main.cpp_\n    [main.cpp:2967]_main.cpp_\n    [main.cpp:2971]_main.cpp_\n    [main.cpp:3106]_main.cpp_\n    [main.cpp:3235]_main.cpp_\n    [main.cpp:3236]_main.cpp_\n    [main.cpp:3357]_main.cpp_\n    [main.cpp:3413]_main.cpp_\n    [main.cpp:3668]_main.cpp_\n    [main.cpp:3837]_main.cpp_\n    [main.cpp:3881]_main.cpp_\n    [main.cpp:3907]_main.cpp_\n    [main.cpp:3926]_main.cpp_\n    [main.cpp:4004]_main.cpp_\n    [main.cpp:4021]_main.cpp_\n    [main.cpp:4080]_main.cpp_\n    [main.cpp:4288]_main.cpp_\n    [main.cpp:4305]_main.cpp_\n    [main.cpp:4378]_main.cpp_\n    [main.cpp:4557]_main.cpp_\n    [main.cpp:4569]_main.cpp_\n    [main.cpp:468]_main.cpp_\n    [main.cpp:5431]_main.cpp_\n    [main.cpp:6143]_main.cpp_",
+            "content": "Trim\n\nSignature: static std::string Trim(const std::string& s)\nMethod: Trim\nReturns: static std::string\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:1250]_main.cpp_\n    [main.cpp:1251]_main.cpp_\n    [main.cpp:1264]_main.cpp_\n    [main.cpp:1280]_main.cpp_\n    [main.cpp:1281]_main.cpp_\n    [main.cpp:1283]_main.cpp_\n    [main.cpp:1284]_main.cpp_\n    [main.cpp:1285]_main.cpp_\n    [main.cpp:1286]_main.cpp_\n    [main.cpp:1287]_main.cpp_\n    [main.cpp:1288]_main.cpp_\n    [main.cpp:1289]_main.cpp_\n    [main.cpp:1290]_main.cpp_\n    [main.cpp:1291]_main.cpp_\n    [main.cpp:1292]_main.cpp_\n    [main.cpp:1293]_main.cpp_\n    [main.cpp:1294]_main.cpp_\n    [main.cpp:1295]_main.cpp_\n    [main.cpp:1296]_main.cpp_\n    [main.cpp:1297]_main.cpp_\n    [main.cpp:1298]_main.cpp_\n    [main.cpp:1299]_main.cpp_\n    [main.cpp:1300]_main.cpp_\n    [main.cpp:1382]_main.cpp_\n    [main.cpp:1393]_main.cpp_\n    [main.cpp:1394]_main.cpp_\n    [main.cpp:1407]_main.cpp_\n    [main.cpp:1409]_main.cpp_\n    [main.cpp:1410]_main.cpp_\n    [main.cpp:1419]_main.cpp_\n    [main.cpp:1428]_main.cpp_\n    [main.cpp:1429]_main.cpp_\n    [main.cpp:1436]_main.cpp_\n    [main.cpp:1439]_main.cpp_\n    [main.cpp:1440]_main.cpp_\n    [main.cpp:1441]_main.cpp_\n    [main.cpp:1442]_main.cpp_\n    [main.cpp:1443]_main.cpp_\n    [main.cpp:1444]_main.cpp_\n    [main.cpp:1446]_main.cpp_\n    [main.cpp:1447]_main.cpp_\n    [main.cpp:1452]_main.cpp_\n    [main.cpp:1454]_main.cpp_\n    [main.cpp:1631]_main.cpp_\n    [main.cpp:1777]_main.cpp_\n    [main.cpp:1933]_main.cpp_\n    [main.cpp:1937]_main.cpp_\n    [main.cpp:2918]_main.cpp_\n    [main.cpp:2963]_main.cpp_\n    [main.cpp:2967]_main.cpp_\n    [main.cpp:2977]_main.cpp_\n    [main.cpp:2978]_main.cpp_\n    [main.cpp:2982]_main.cpp_\n    [main.cpp:3117]_main.cpp_\n    [main.cpp:3246]_main.cpp_\n    [main.cpp:3247]_main.cpp_\n    [main.cpp:3368]_main.cpp_\n    [main.cpp:3424]_main.cpp_\n    [main.cpp:3679]_main.cpp_\n    [main.cpp:3848]_main.cpp_\n    [main.cpp:3892]_main.cpp_\n    [main.cpp:3918]_main.cpp_\n    [main.cpp:3937]_main.cpp_\n    [main.cpp:4015]_main.cpp_\n    [main.cpp:4032]_main.cpp_\n    [main.cpp:4091]_main.cpp_\n    [main.cpp:4299]_main.cpp_\n    [main.cpp:4316]_main.cpp_\n    [main.cpp:4389]_main.cpp_\n    [main.cpp:4568]_main.cpp_\n    [main.cpp:4580]_main.cpp_\n    [main.cpp:479]_main.cpp_\n    [main.cpp:5442]_main.cpp_\n    [main.cpp:6154]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "b1c1e7e4",
             "title": "Unescape Field",
-            "content": "Unescape Field\n\nSignature: static std::string UnescapeField(const std::string& s)\nMethod: UnescapeField\nReturns: static std::string\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:476]_main.cpp_\n    [main.cpp:738]_main.cpp_",
+            "content": "Unescape Field\n\nSignature: static std::string UnescapeField(const std::string& s)\nMethod: UnescapeField\nReturns: static std::string\nParameters:\n    s const std::string&\nCalls: (none found)\nCalled By:\n    [main.cpp:487]_main.cpp_\n    [main.cpp:749]_main.cpp_",
             "children": [],
             "expanded": false
           },
           {
             "id": "b254c759",
             "title": "Update Watch Image Preview",
-            "content": "Update Watch Image Preview\n\nSignature: static void UpdateWatchImagePreview(AppState& app)\nMethod: UpdateWatchImagePreview\nReturns: static void\nParameters:\n    app AppState&\nCalls:\n    [CreateTextureFromMemory]_Create Texture From Memory_\n    [FreeWatchImagePreview]_Free Watch Image Preview_\n    [ReadFileBytes]_Read File Bytes_\nCalled By:\n    [main.cpp:3366]_main.cpp_",
+            "content": "Update Watch Image Preview\n\nSignature: static void UpdateWatchImagePreview(AppState& app)\nMethod: UpdateWatchImagePreview\nReturns: static void\nParameters:\n    app AppState&\nCalls:\n    [CreateTextureFromMemory]_Create Texture From Memory_\n    [FreeWatchImagePreview]_Free Watch Image Preview_\n    [ReadFileBytes]_Read File Bytes_\nCalled By:\n    [main.cpp:3377]_main.cpp_",
             "children": [],
             "expanded": false
           },
@@ -1202,7 +1202,7 @@
           {
             "id": "ff22e720",
             "title": "Write File Bytes",
-            "content": "Write File Bytes\n\nSignature: static bool WriteFileBytes(const fs::path& p, const std::vector<unsigned char>& data)\nMethod: WriteFileBytes\nReturns: static bool\nParameters:\n    p    const fs::path&\n    data const std::vector<unsigned char>&\nCalls: (none found)\nCalled By:\n    [main.cpp:673]_main.cpp_\n    [main.cpp:679]_main.cpp_\n    [main.cpp:718]_main.cpp_\n    [main.cpp:724]_main.cpp_",
+            "content": "Write File Bytes\n\nSignature: static bool WriteFileBytes(const fs::path& p, const std::vector<unsigned char>& data)\nMethod: WriteFileBytes\nReturns: static bool\nParameters:\n    p    const fs::path&\n    data const std::vector<unsigned char>&\nCalls: (none found)\nCalled By:\n    [main.cpp:684]_main.cpp_\n    [main.cpp:690]_main.cpp_\n    [main.cpp:729]_main.cpp_\n    [main.cpp:735]_main.cpp_",
             "children": [],
             "expanded": false
           }

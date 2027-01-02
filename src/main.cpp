@@ -14,6 +14,9 @@
 #include <commdlg.h>
 #else
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 //!_coderoot=/Source Code
@@ -156,6 +159,14 @@ static fs::path GetExeDir() {
     char buf[MAX_PATH];
     DWORD n = GetModuleFileNameA(NULL, buf, MAX_PATH);
     if (n > 0) return fs::path(std::string(buf, n)).parent_path();
+    return fs::current_path();
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    if (_NSGetExecutablePath(nullptr, &size) != -1 && size > 0) {
+        std::vector<char> path(size);
+        if (_NSGetExecutablePath(path.data(), &size) == 0)
+            return fs::path(path.data()).parent_path();
+    }
     return fs::current_path();
 #else
     char buf[4096];
@@ -6469,8 +6480,16 @@ int main() {
     if (!glfwInit())
         return 1;
 
+#ifdef __APPLE__
+    // macOS only exposes modern OpenGL contexts as forward-compatible core profiles.
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+#else
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+#endif
     GLFWwindow* window = glfwCreateWindow(1280, 800, "WatchTome - Watch Collection", nullptr, nullptr);
     if (window == nullptr) {
         glfwTerminate();
@@ -6507,7 +6526,11 @@ int main() {
     ApplyTheme(kThemes[app.activeTheme]);
 
     ImGui_ImplGlfw_InitForOpenGL(window, true);
+#ifdef __APPLE__
+    ImGui_ImplOpenGL3_Init("#version 150");
+#else
     ImGui_ImplOpenGL3_Init("#version 130");
+#endif
 
     int startupFocusFrames = 5;
 

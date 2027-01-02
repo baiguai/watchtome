@@ -2,13 +2,13 @@
 
 # Build Script
 
-set -e  # Exit on any error
+set -e
+cd "$(dirname "${BASH_SOURCE[0]}")"
 source ./config.sh
 
-# Generate the dev docs
+# Generate the dev docs.
 ./docsgen/gendocs.sh
 
-# Determine build type
 BUILD_TYPE="Debug"
 if [ "$1" == "r" ]; then
     BUILD_TYPE="Release"
@@ -17,84 +17,37 @@ else
     echo "Performing DEBUG build (default)."
 fi
 
-# Check if build directory exists
-if [ ! -d "build" ]; then
-    echo "Creating build directory..."
-    mkdir build
+HOST_OS="$(uname -s)"
+if [ "$HOST_OS" == "Darwin" ]; then
+    ./build-macos.sh "$1"
+    exit $?
 fi
 
-echo "Building Windows EXE..."
-./build-windows.sh || echo "Warning: Windows build failed, continuing with Linux build..."
-
-# Navigate to build directory
-cd build
-
-# Generate CMakeLists.txt from template using config.sh values
-echo "Generating CMakeLists.txt..."
-cp ../CMakeLists.txt.in ../CMakeLists.txt
-
-# Inject app name
-sed -i "s/<<TARGET_NAME>>/$APP_NAME/g" ../CMakeLists.txt
-
-# Inject source files
-SOURCES_TMP=$(mktemp)
-for s in "${SOURCES[@]}"; do
-    echo "    $s" >> "$SOURCES_TMP"
-done
-sed -i "/^<<SOURCES>>$/{
-    r $SOURCES_TMP
-    d
-}" ../CMakeLists.txt
-rm -f "$SOURCES_TMP"
-
-# Inject cmake dependencies
-CMAKE_DEPS_FILE="../cmake/deps.cmake"
-if [ -f "$CMAKE_DEPS_FILE" ]; then
-    sed -i "/^<<SPEC_CMAKE_DEPS>>$/{
-        r $CMAKE_DEPS_FILE
-        d
-    }" ../CMakeLists.txt
-else
-    sed -i "/^<<SPEC_CMAKE_DEPS>>$/d" ../CMakeLists.txt
+if [ "$HOST_OS" == "Linux" ]; then
+    echo "Building Windows EXE..."
+    ./build-windows.sh "$1" || echo "Warning: Windows build failed, continuing with native build..."
 fi
 
-# Inject library files
-for lib in "${LIBS[@]}"; do
-    if [[ "$lib" == *::* || "$lib" != */* ]]; then
-        echo "target_link_libraries($APP_NAME PRIVATE $lib)" >> ../CMakeLists.txt
-    else
-        echo "target_link_libraries($APP_NAME PRIVATE \${CMAKE_SOURCE_DIR}/$lib)" >> ../CMakeLists.txt
-    fi
-done
+SOURCE_LIST="$(printf '%s\n' "${SOURCES[@]}")"
+LIBRARY_LIST="$(printf '%s\n' "${LIBS[@]}")"
+export APP_NAME
+export CMAKE_DEPS_FILE="$PWD/cmake/deps.cmake"
+export CM_SOURCES="$SOURCE_LIST"
+export CM_LIBS="$LIBRARY_LIST"
+python3 cmake/generate-cmake.py
 
-# Configure with CMake
-echo "Configuring with CMake..."
-cmake -DCMAKE_BUILD_TYPE=$BUILD_TYPE ..
+cmake -S . -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+cmake --build build --parallel
 
-# Build the project
-echo "Compiling..."
-make
+if [ "$HOST_OS" != "Darwin" ]; then
+    ./build-macos.sh "$1"
+fi
 
-# Check if build was successful
-if [ -f "bin/$APP_NAME" ]; then
-
-
-
-
-    # Add any custom cp's or other actions here
-    # mkdir -p "./bin/data/themes"
-    # cp -r ../themes/* "./bin/data/themes/" 2>/dev/null || true
-
-
-
-
+if [ -f "build/bin/$APP_NAME" ]; then
     echo "-- Build successful --"
-    echo "Executable: $(pwd)/bin/$APP_NAME"
-    echo ""
+    echo "Executable: $PWD/build/bin/$APP_NAME"
+    echo
     echo "To run $APP_NAME:"
-    echo "  ./bin/$APP_NAME"
-    echo ""
-    echo "Or from the parent directory:"
     echo "  ./build/bin/$APP_NAME"
 else
     echo "! failed !"
