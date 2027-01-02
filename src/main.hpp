@@ -180,8 +180,6 @@ struct AppState {
     bool showMarketTrends = false;
     bool showMarketPriceForm = false;
     bool showTimeSetter = false;
-    bool timeSetterFrozen = false;
-    int64_t timeSetterFrozenAt = 0;
     bool showThemes = false;
     bool requestDeleteConfirm = false;
 

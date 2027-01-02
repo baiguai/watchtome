@@ -2243,7 +2243,7 @@ static void DrawMovementHealthWindow(AppState& app) {
 static void DrawTimeSetterWindow(AppState& app) {
     if (!app.showTimeSetter) return;
 
-    ImGui::SetNextWindowSize(ImVec2(440, 590), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(440, 440), ImGuiCond_FirstUseEver);
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
     ApplyPendingFocus(app, "Time Setter Clock");
@@ -2254,16 +2254,22 @@ static void DrawTimeSetterWindow(AppState& app) {
             app.showTimeSetter = false;
         }
 
-        if (!app.timeSetterFrozen) app.timeSetterFrozenAt = (int64_t)std::time(nullptr);
-        std::time_t shownAt = (std::time_t)app.timeSetterFrozenAt;
+        std::time_t shownAt = std::time(nullptr);
         std::tm localTime = {};
         if (const std::tm* local = std::localtime(&shownAt)) localTime = *local;
 
-        const ImVec4 accent = kThemes[std::clamp(app.activeTheme, 0, ThemeCount() - 1)].accent;
-        const ImU32 accentCol = ImGui::ColorConvertFloat4ToU32(accent);
-        const ImU32 faceCol = IM_COL32(13, 19, 25, 255);
-        const ImU32 mutedCol = IM_COL32(133, 151, 163, 255);
-        const ImU32 handCol = IM_COL32(235, 239, 234, 255);
+        const ThemeDef& theme = kThemes[std::clamp(app.activeTheme, 0, ThemeCount() - 1)];
+        const ImU32 accentCol = ImGui::ColorConvertFloat4ToU32(theme.accent);
+        const ImU32 bezelCol = ImGui::ColorConvertFloat4ToU32(theme.bg);
+        const ImU32 faceCol = ImGui::ColorConvertFloat4ToU32(theme.frame);
+        const ImU32 ringCol = ImGui::ColorConvertFloat4ToU32(theme.border);
+        const ImU32 markerCol = ImGui::ColorConvertFloat4ToU32(theme.text);
+        const ImU32 minorMarkerCol = ImGui::ColorConvertFloat4ToU32(theme.border);
+        const ImU32 handCol = ImGui::ColorConvertFloat4ToU32(theme.text);
+        const ImU32 mutedCol = ImGui::ColorConvertFloat4ToU32(ImVec4(
+            (theme.text.x + theme.bg.x) * 0.5f,
+            (theme.text.y + theme.bg.y) * 0.5f,
+            (theme.text.z + theme.bg.z) * 0.5f, 1.0f));
 
         const float canvasW = std::max(300.0f, ImGui::GetContentRegionAvail().x);
         const float canvasH = 346.0f;
@@ -2272,12 +2278,12 @@ static void DrawTimeSetterWindow(AppState& app) {
         ImVec2 clockCenter(canvasPos.x + canvasW * 0.5f, canvasPos.y + 137.0f);
         const float radius = std::min(116.0f, canvasW * 0.39f);
 
-        // Layered bezel and dial give the reference clock a watch-face feel.
-        dl->AddCircleFilled(clockCenter, radius + 9.0f, IM_COL32(6, 9, 12, 255), 96);
-        dl->AddCircle(clockCenter, radius + 8.0f, IM_COL32(95, 111, 121, 255), 96, 1.5f);
+        // Use the active theme throughout the dial so it stays legible in light and dark themes.
+        dl->AddCircleFilled(clockCenter, radius + 9.0f, bezelCol, 96);
+        dl->AddCircle(clockCenter, radius + 8.0f, ringCol, 96, 1.5f);
         dl->AddCircle(clockCenter, radius + 3.0f, accentCol, 96, 1.0f);
         dl->AddCircleFilled(clockCenter, radius, faceCol, 96);
-        dl->AddCircle(clockCenter, radius - 7.0f, IM_COL32(44, 58, 66, 255), 96, 1.0f);
+        dl->AddCircle(clockCenter, radius - 7.0f, ringCol, 96, 1.0f);
 
         const float pi = 3.14159265358979323846f;
         for (int i = 0; i < 60; ++i) {
@@ -2287,7 +2293,7 @@ static void DrawTimeSetterWindow(AppState& app) {
             const float inner = radius - (major ? 27.0f : 19.0f);
             ImVec2 a(clockCenter.x + std::cos(angle) * inner, clockCenter.y + std::sin(angle) * inner);
             ImVec2 b(clockCenter.x + std::cos(angle) * outer, clockCenter.y + std::sin(angle) * outer);
-            dl->AddLine(a, b, major ? IM_COL32(220, 226, 222, 255) : IM_COL32(98, 116, 124, 220), major ? 2.0f : 1.0f);
+            dl->AddLine(a, b, major ? markerCol : minorMarkerCol, major ? 2.0f : 1.0f);
         }
 
         for (int hour = 1; hour <= 12; ++hour) {
@@ -2298,7 +2304,7 @@ static void DrawTimeSetterWindow(AppState& app) {
             ImVec2 textSize = ImGui::CalcTextSize(number);
             ImVec2 pos(clockCenter.x + std::cos(angle) * textRadius - textSize.x * 0.5f,
                        clockCenter.y + std::sin(angle) * textRadius - textSize.y * 0.5f);
-            dl->AddText(pos, IM_COL32(225, 230, 226, 255), number);
+            dl->AddText(pos, markerCol, number);
         }
 
         const float seconds = (float)localTime.tm_sec;
@@ -2308,10 +2314,6 @@ static void DrawTimeSetterWindow(AppState& app) {
             const float angle = value * (2.0f * pi / units) - pi * 0.5f;
             return ImVec2(clockCenter.x + std::cos(angle) * length, clockCenter.y + std::sin(angle) * length);
         };
-        // Small shadows lift the hands off the dial.
-        dl->AddLine(clockCenter, handPoint(hourValue, 12.0f, radius * 0.49f), IM_COL32(0, 0, 0, 150), 7.0f);
-        dl->AddLine(clockCenter, handPoint(minuteValue, 60.0f, radius * 0.72f), IM_COL32(0, 0, 0, 150), 5.0f);
-        dl->AddLine(clockCenter, handPoint(seconds, 60.0f, radius * 0.82f), IM_COL32(0, 0, 0, 150), 2.0f);
         dl->AddLine(clockCenter, handPoint(hourValue, 12.0f, radius * 0.49f), handCol, 5.0f);
         dl->AddLine(clockCenter, handPoint(minuteValue, 60.0f, radius * 0.72f), handCol, 3.0f);
         dl->AddLine(clockCenter, handPoint(seconds, 60.0f, radius * 0.82f), accentCol, 1.5f);
@@ -2328,44 +2330,12 @@ static void DrawTimeSetterWindow(AppState& app) {
         ImVec2 digitalSize = ImGui::GetFont()->CalcTextSizeA(30.0f, 1000.0f, 0.0f, digital);
         dl->AddText(ImGui::GetFont(), 30.0f,
                     ImVec2(canvasPos.x + (canvasW - digitalSize.x) * 0.5f, canvasPos.y + 268.0f),
-                    IM_COL32(243, 246, 240, 255), digital);
+                    handCol, digital);
         ImVec2 dateSize = ImGui::CalcTextSize(date);
         dl->AddText(ImVec2(canvasPos.x + (canvasW - dateSize.x) * 0.5f, canvasPos.y + 306.0f), mutedCol, date);
         ImVec2 zoneSize = ImGui::CalcTextSize(zoneLabel);
         dl->AddText(ImVec2(canvasPos.x + (canvasW - zoneSize.x) * 0.5f, canvasPos.y + 326.0f), accentCol, zoneLabel);
         ImGui::Dummy(ImVec2(canvasW, canvasH));
-
-        ImGui::Spacing();
-        const char* holdLabel = app.timeSetterFrozen ? "Resume live clock" : "Hold this second";
-        float holdWidth = ImGui::CalcTextSize(holdLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-        float syncWidth = ImGui::CalcTextSize("Sync to now").x + ImGui::GetStyle().FramePadding.x * 2.0f;
-        float buttonsWidth = holdWidth + syncWidth + ImGui::GetStyle().ItemSpacing.x;
-        ImGui::SetCursorPosX(std::max(ImGui::GetStyle().WindowPadding.x,
-            (ImGui::GetWindowWidth() - buttonsWidth) * 0.5f));
-        ImGui::PushStyleColor(ImGuiCol_Button, accent);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(accent.x * 1.12f, accent.y * 1.12f, accent.z * 1.12f, accent.w));
-        if (ImGui::Button(holdLabel)) {
-            if (app.timeSetterFrozen) {
-                app.timeSetterFrozen = false;
-            } else {
-                app.timeSetterFrozenAt = (int64_t)std::time(nullptr);
-                app.timeSetterFrozen = true;
-            }
-        }
-        ImGui::PopStyleColor(2);
-        ImGui::SameLine();
-        if (ImGui::Button("Sync to now")) {
-            app.timeSetterFrozen = false;
-            app.timeSetterFrozenAt = (int64_t)std::time(nullptr);
-        }
-
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::TextWrapped("Use this local-time reference to set your watch by hand. Hold the clock to keep a steady second while you work; sync to now to catch up.");
-        if (app.timeSetterFrozen)
-            ImGui::TextColored(accent, "Reference held at %s", digital);
-        else
-            ImGui::TextDisabled("Live system time  ·  Not connected to the watch");
     }
     ImGui::End();
 }
