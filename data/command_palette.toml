@@ -13,6 +13,7 @@ windows = [
   "window.collection_value",
   "window.market_trends",
   "window.movement_health",
+  "window.time_setter",
   "window.themes",
   "window.keybindings",
 ]
